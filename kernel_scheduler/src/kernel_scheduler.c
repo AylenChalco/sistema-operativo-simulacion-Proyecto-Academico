@@ -1,71 +1,80 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <commons/log.h>
-#include <commons/config.h>
-#include <utils/sockets.h>
+// kernel_scheduler/src/kernel_scheduler.c
+#include "kernel_scheduler.h"
 
-t_log* logger;
+t_log*    logger;
 t_config* config;
+int       fd_kernel_memory;
 
 int main(int argc, char* argv[]) {
-
     if (argc < 3) {
         fprintf(stderr, "Uso: %s [Archivo Config] [Path Proceso Inicial]\n", argv[0]);
         exit(EXIT_FAILURE);
     }
 
-    char* config_path = argv[1];
+    char* config_path     = argv[1];
     char* proceso_inicial = argv[2];
 
     // --- CONFIG ---
     config = config_create(config_path);
-    if (config == NULL) {
+    if (!config) {
         fprintf(stderr, "Error al leer config\n");
         exit(EXIT_FAILURE);
     }
 
-    char* log_level_str = config_get_string_value(config, "LOG_LEVEL");
-    char* ip_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
-    int puerto_memory = config_get_int_value(config, "PUERTO_KERNEL_MEMORY");
-    int puerto_escucha = config_get_int_value(config, "PUERTO_ESCUCHA");
+    char* log_level_str  = config_get_string_value(config, "LOG_LEVEL");
+    char* ip_memory      = config_get_string_value(config, "IP_KERNEL_MEMORY");
+    int   puerto_memory  = config_get_int_value(config,    "PUERTO_KERNEL_MEMORY");
+    int   puerto_escucha = config_get_int_value(config,    "PUERTO_ESCUCHA");
 
     // --- LOGGER ---
-    logger = log_create("kernel_scheduler.log", "KERNEL", 1,
+    logger = log_create("kernel_scheduler.log", "KERNEL_SCHEDULER", true,
                         log_level_from_string(log_level_str));
-
-    log_info(logger, "Iniciando Kernel Scheduler");
-    log_info(logger, "Proceso inicial: %s", proceso_inicial);
-
-    // --- CONEXION A MEMORY ---
-    int fd_memory = crear_conexion(ip_memory, puerto_memory);
-    if (fd_memory == -1) {
-        log_error(logger, "No se pudo conectar a memoria");
+    if (!logger) {
+        fprintf(stderr, "Error al crear logger\n");
+        config_destroy(config);
         exit(EXIT_FAILURE);
     }
 
-    log_info(logger, "Conectado a memoria");
+    log_info(logger, "## Kernel Scheduler iniciando...");
+    log_info(logger, "## Proceso inicial: %s", proceso_inicial);
 
-    // --- SERVIDOR ---
+    // --- LISTAS ---
+    conexiones_init();
+
+    // --- CONEXION A KERNEL MEMORY ---
+    fd_kernel_memory = crear_conexion(ip_memory, puerto_memory);
+    if (fd_kernel_memory < 0) {
+        log_error(logger, "No se pudo conectar a Kernel Memory en %s:%d", ip_memory, puerto_memory);
+        goto cleanup;
+    }
+    t_msg_tipo hs = MSG_HANDSHAKE_KERNEL_SCHEDULER;
+    send(fd_kernel_memory, &hs, sizeof(t_msg_tipo), 0);
+    log_info(logger, "## Conectado a Kernel Memory");
+
+    // --- SERVIDOR PARA CPUs e IOs ---
     int fd_servidor = iniciar_servidor(puerto_escucha);
-    if (fd_servidor == -1) {
-        log_error(logger, "Error al iniciar servidor");
-        exit(EXIT_FAILURE);
+    if (fd_servidor < 0) {
+        log_error(logger, "No se pudo iniciar servidor en puerto %d", puerto_escucha);
+        goto cleanup;
     }
+    log_info(logger, "## Servidor escuchando en puerto %d", puerto_escucha);
 
-    log_info(logger, "Servidor escuchando...");
-
-    // --- Loop para aceptar conexiones ---
+    // --- LOOP PRINCIPAL ---
     while (1) {
-        int cliente = aceptar_conexion(fd_servidor);
+        int fd_cliente = aceptar_conexion(fd_servidor);
+        if (fd_cliente < 0) continue;
 
-        if (cliente != -1) {
-            log_info(logger, "Se conectó un cliente");
-        }
+        int* fd_ptr = malloc(sizeof(int));
+        *fd_ptr = fd_cliente;
+
+        pthread_t hilo;
+        pthread_create(&hilo, NULL, atender_conexion, fd_ptr);
+        pthread_detach(hilo);
     }
 
-    
+cleanup:
+    conexiones_destroy();
     log_destroy(logger);
     config_destroy(config);
-
     return 0;
 }
