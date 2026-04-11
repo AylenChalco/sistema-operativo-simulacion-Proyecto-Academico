@@ -90,8 +90,13 @@ t_log* iniciar_logger_CPU(char* id)
 }
 
 void liberar_memoria(t_log* logger, t_config * config){
-    
+
     log_info(logger, "Liberando Memoria...");
-    log_destroy(logger);
+
+    if(logger!= NULL){
+        log_destroy(logger);
+    }
+    
+    
     //config_destroy(config);
 }
