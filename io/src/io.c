@@ -9,13 +9,14 @@
 #include <utils/protocolo.h>
 #include <utils/sockets.h>
 
-static t_log* logger = NULL; // global logger for the IO module.
-static t_config* config = NULL; // global config pointer.
-static int fd_kernel_scheduler = -1; // socket connected to Kernel Scheduler.
-static t_io_tipo io_tipo = IO_INVALID; // stores the IO type in enum form.
+static t_log* logger = NULL; 
+static t_config* config = NULL;
+static int fd_kernel_scheduler = -1;
+static t_io_tipo io_tipo = IO_INVALID;
 
 
 t_io_tipo parsear_tipo_io(const char* tipo_str) {
+    // convierte el string recibido en su enum correspondiente.
     if (strcmp(tipo_str, "STDIN") == 0) 
         return IO_STDIN;
     if (strcmp(tipo_str, "STDOUT") == 0) 
@@ -32,17 +33,20 @@ int iniciar_io(char* config_path, char* tipo_str) {
         return -1;
     }
 
+    // Abre el archivo de configuración
     config = config_create(config_path);
     if (config == NULL) {
         fprintf(stderr, "No se pudo leer el archivo de configuracion: %s\n", config_path);
         return -1;
     }
 
+    // Lee del config los datos necesarios para conectarse al kernel scheduler.
     char* log_level_str = config_get_string_value(config, "LOG_LEVEL");
     char* ip_kernel_scheduler = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
     char* puerto_kernel_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
 
 
+    // Define nombre y archivo de log según el tipo de IO (provisional)
     char* archivo_log = "io.log";
     char* nombre_log = "IO";
     switch (io_tipo) {
@@ -62,6 +66,7 @@ int iniciar_io(char* config_path, char* tipo_str) {
         break;
     }
 
+    // Creación del logger (un logger por cada tipo de IO)
     logger = log_create(archivo_log, nombre_log, true, log_level_from_string(log_level_str));
     
     if (logger == NULL) {
@@ -73,6 +78,8 @@ int iniciar_io(char* config_path, char* tipo_str) {
 
     log_info(logger, "Iniciando modulo IO de tipo %s", nombre_log);
 
+
+    // Conexión con kernel scheduler.
     fd_kernel_scheduler = crear_conexion(ip_kernel_scheduler, puerto_kernel_scheduler);
     if (fd_kernel_scheduler < 0) {
         log_error(logger, "No se pudo conectar a Kernel Scheduler en %s:%s",
@@ -93,15 +100,16 @@ int iniciar_io(char* config_path, char* tipo_str) {
 void esperar_peticiones(void) {
     t_msg_tipo tipo_mensaje;
 
+    //Queda bloqueado esperando mensajes del kernel scheduler
     while (1) {
         ssize_t bytes_recibidos = recv(fd_kernel_scheduler, &tipo_mensaje, sizeof(t_msg_tipo), MSG_WAITALL);
 
-        if (bytes_recibidos == 0) {
+        if (bytes_recibidos == 0) { // El kernel cerró la conexión
             log_warning(logger, "Kernel Scheduler cerro la conexion");
             break;
         }
 
-        if (bytes_recibidos < 0) {
+        if (bytes_recibidos < 0) { // Ocurrió un error al recibir datos
             log_error(logger, "Error recibiendo peticiones del Kernel Scheduler");
             break;
         }
