@@ -17,7 +17,7 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
+    char* puerto = config_get_string_value(config, "PUERTO_ESCUCHA");
     char* log_level_str = config_get_string_value(config, "LOG_LEVEL");
 
     // 2. Inicializar Logger
@@ -30,7 +30,7 @@ int main(int argc, char* argv[]) {
         log_error(logger, "Error al iniciar servidor en puerto %d", puerto);
         return EXIT_FAILURE;
     }
-    log_info(logger, "## Servidor escuchando en puerto %d", puerto);
+    log_info(logger, "## Servidor escuchando en puerto %s", puerto);
 
     // 4. Loop de conexiones concurrentes
     while (1) {
