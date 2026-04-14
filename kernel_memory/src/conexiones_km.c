@@ -1,0 +1,44 @@
+#include "kernel_memory.h"
+#include "conexiones_km.h"
+#include <unistd.h>
+
+void* atender_clientes_km(void* arg) {
+    int fd_cliente = *(int*)arg;
+    free(arg);
+
+    t_msg_tipo tipo_mensaje;
+    // Recibimos el tipo de handshake
+    if (recv(fd_cliente, &tipo_mensaje, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
+        close(fd_cliente);
+        return NULL;
+    }
+
+    // Respondemos con nuestro código para confirmar identidad
+    t_msg_tipo respuesta = MSG_HANDSHAKE_KM;
+    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+
+    switch (tipo_mensaje) {
+        case MSG_HANDSHAKE_KERNEL_SCHEDULER:
+            // LOG OBLIGATORIO 
+            log_info(logger, "## Kernel Scheduler Conectado - FD del socket: %d", fd_cliente);
+            break;
+
+        case MSG_HANDSHAKE_CPU:
+            // LOG OBLIGATORIO 
+            log_info(logger, "## CPU Conectada");
+            break;
+
+        case MSG_HANDSHAKE_MEMORY_STICK:
+            // El Memory Stick informará su tamaño al conectarse 
+            log_info(logger, "## Memory Stick Conectada");
+            break;
+
+        default:
+            log_warning(logger, "Conexión desconocida recibida en FD: %d", fd_cliente);
+            close(fd_cliente);
+            return NULL;
+    }
+
+    // Por ahora para el Check 1, mantenemos la conexión para que el Scheduler no de error
+    return NULL;
+}

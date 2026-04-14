@@ -2,6 +2,8 @@
 #include <string.h>
 #include <commons/string.h>
 #include "planificador.h"
+#include "conexiones_ks.c"
+
 
 t_log*    logger;
 t_config* config;
