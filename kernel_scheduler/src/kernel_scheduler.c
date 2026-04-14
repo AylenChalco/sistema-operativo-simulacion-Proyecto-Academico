@@ -2,7 +2,7 @@
 #include <string.h>
 #include <commons/string.h>
 #include "planificador.h"
-#include "conexiones_ks.c"
+//#include "conexiones_ks.c" //Ya se está incluyendo en kernel_scheduler.h con #include "conexiones_ks.h"
 
 
 t_log*    logger;

@@ -40,7 +40,7 @@ int iniciar_io(char* config_path, char* tipo_str) {
 
     char* log_level_str = config_get_string_value(config, "LOG_LEVEL");
     char* ip_kernel_scheduler = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
-    int puerto_kernel_scheduler = config_get_int_value(config, "PUERTO_KERNEL_SCHEDULER");
+    char* puerto_kernel_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
 
 
     char* archivo_log = "io.log";
@@ -75,7 +75,7 @@ int iniciar_io(char* config_path, char* tipo_str) {
 
     fd_kernel_scheduler = crear_conexion(ip_kernel_scheduler, puerto_kernel_scheduler);
     if (fd_kernel_scheduler < 0) {
-        log_error(logger, "No se pudo conectar a Kernel Scheduler en %s:%d",
+        log_error(logger, "No se pudo conectar a Kernel Scheduler en %s:%s",
                   ip_kernel_scheduler, puerto_kernel_scheduler);
         return -1;
     }
@@ -94,12 +94,7 @@ void esperar_peticiones(void) {
     t_msg_tipo tipo_mensaje;
 
     while (1) {
-        ssize_t bytes_recibidos = recv(
-            fd_kernel_scheduler,
-            &tipo_mensaje,
-            sizeof(t_msg_tipo),
-            MSG_WAITALL
-        );
+        ssize_t bytes_recibidos = recv(fd_kernel_scheduler, &tipo_mensaje, sizeof(t_msg_tipo), MSG_WAITALL);
 
         if (bytes_recibidos == 0) {
             log_warning(logger, "Kernel Scheduler cerro la conexion");
