@@ -1,17 +1,20 @@
-#ifndef KERNEL_MEMORY_H
-#define KERNEL_MEMORY_H
+#ifndef CONEXIONES_KS_H
+#define CONEXIONES_KS_H
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <commons/collections/list.h>
+
+
 #include <pthread.h>
-#include <commons/log.h>
-#include <commons/config.h>
-#include <utils/sockets.h>
-#include <utils/protocolo.h>
 
-// Variables globales para ser accedidas desde conexiones_km.c
-extern t_log* logger;
-extern t_config* config;
+
+
+
+
+extern t_list* cpus_conectadas;
+extern t_list* ios_conectadas;
+
+void  conexiones_init();
+void* atender_conexion(void* arg);
+void  conexiones_destroy();
 
 #endif
