@@ -8,11 +8,14 @@ int main(int argc, char* argv[]) {
     char* config_path = argv[1];
     char* id = argv[2];
 
-	char* ip_kernel;
-	char* puerto_kernel;
-    char* ip_memoria_stick;
-    char* puerto_memoria_stick;
+	char* ip_kernel_scheduler;
+	char* puerto_kernel_scheduler;
+    char* ip_kernel_memory;
+    char* puerto_kernel_memory;
     char* log_level;
+
+    int conexion_k_scheduler;
+    int conexion_k_memory;
 	
 
     /* ---------------- VALIDO LOS PARAMETROS ---------------- */
@@ -31,10 +34,10 @@ int main(int argc, char* argv[]) {
 
     printf("Cargado valores...\n");
 
-    ip_kernel = config_get_string_value(config, "IP_KERNEL");
-    puerto_kernel = config_get_string_value(config, "PUERTO_KERNEL");
-    ip_memoria_stick = config_get_string_value(config, "IP_MEMORY_STICK");
-    puerto_memoria_stick = config_get_string_value(config, "PUERTO_MEMORY_STICK");
+    ip_kernel_scheduler = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
+    puerto_kernel_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
+    ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
+    puerto_kernel_memory= config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
     log_level = config_get_string_value(config, "LOG_LEVEL");
 
     printf("Carga de valores exitosa\n");
@@ -43,10 +46,10 @@ int main(int argc, char* argv[]) {
     logger = iniciar_logger_CPU(id, log_level) ;
 
     /* ---------------- MUESTRO DATOS POR PANTALLA PARA VALIDAR ---------------- */
-    log_info(logger, "IP_KERNEL: %s", ip_kernel);
-    log_info(logger, "PUERTO_KERNEL: %s", puerto_kernel);
-    log_info(logger, "IP_MEMORY: %s", ip_memoria_stick);
-    log_info(logger, "PUERTE_MEMORY_STICK: %s", puerto_memoria_stick);
+    log_info(logger, "IP_KERNEL_SCHEDULER: %s", ip_kernel_scheduler);
+    log_info(logger, "PUERTO_KERNEL_SCHEDULER: %s", puerto_kernel_scheduler);
+    log_info(logger, "IP_KERNEL_MEMORY: %s", ip_kernel_memory);
+    log_info(logger, "PUERTO_KERNEL_MEMORY: %s", puerto_kernel_memory);
     log_info(logger, "LOG_LEVEL: %s", log_level);
 
     // 5. Conectar a Kernel
@@ -54,6 +57,16 @@ int main(int argc, char* argv[]) {
 
     // 7. Conectar a Memory
     // 8. Enviar handshake (CPU)
+
+    /* ---------------- CONEXIONES ---------------- */
+
+    // 1. Kernel
+    conexion_k_scheduler = crear_conexion(ip_kernel_scheduler, puerto_kernel_scheduler);
+
+    // 2. Memory
+    conexion_k_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
+
+    // 3. (futuro) Memory Sticks
 
     liberar_memoria(logger, config);
     
