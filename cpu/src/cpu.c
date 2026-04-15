@@ -13,6 +13,8 @@ int main(int argc, char* argv[]) {
     char* ip_kernel_memory;
     char* puerto_kernel_memory;
     char* log_level;
+    char* ip_stick;
+    char* puerto_stick;
 
     int conexion_k_scheduler;
     int conexion_k_memory;
@@ -21,7 +23,7 @@ int main(int argc, char* argv[]) {
     /* ---------------- VALIDO LOS PARAMETROS ---------------- */
 
     if(argc < 3){
-      fprintf(stderr, "ERROR: Faltan parametros. Terminando programa...\n");
+      fprintf(stderr, "Uso: %s [Archivo Config] [Identificador]\n", argv[0]);
       exit(EXIT_FAILURE);
 }
     /* ---------------- ARCHIVOS DE CONFIGURACION ---------------- */
@@ -38,7 +40,11 @@ int main(int argc, char* argv[]) {
     puerto_kernel_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
     ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
     puerto_kernel_memory= config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
+    ip_stick = config_get_string_value(config, "IP_STICK");
+    puerto_stick= config_get_string_value(config, "PUERTO_STICK");
+
     log_level = config_get_string_value(config, "LOG_LEVEL");
+    
 
     printf("Carga de valores exitosa\n");
     /* ---------------- LOGGING ---------------- */
@@ -50,33 +56,60 @@ int main(int argc, char* argv[]) {
     log_info(logger, "PUERTO_KERNEL_SCHEDULER: %s", puerto_kernel_scheduler);
     log_info(logger, "IP_KERNEL_MEMORY: %s", ip_kernel_memory);
     log_info(logger, "PUERTO_KERNEL_MEMORY: %s", puerto_kernel_memory);
+    log_info(logger, "IP_MEMORY_STICK: %s", ip_stick);
+    log_info(logger, "PUERTO_MEMORY_STICK: %s", puerto_stick);
     log_info(logger, "LOG_LEVEL: %s", log_level);
-
-    // 5. Conectar a Kernel
-    // 6. Enviar handshake (CPU)
-
-    // 7. Conectar a Memory
-    // 8. Enviar handshake (CPU)
 
     /* ---------------- CONEXIONES ---------------- */
 
     // 1. Kernel
     conexion_k_scheduler = crear_conexion(ip_kernel_scheduler, puerto_kernel_scheduler);
+    if (conexion_k_scheduler < 0) { 
+        log_error(logger, "No se pudo conectar a Kernel SCHEDULER en %s:%s", ip_kernel_scheduler, puerto_kernel_scheduler);
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE; }
 
     // 2. Memory
     conexion_k_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
+    if (conexion_k_memory< 0) { 
+        log_error(logger, "No se pudo conectar a Kernel SCHEDULER en %s:%s", ip_kernel_memory, puerto_kernel_memory); 
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE; }
+    
+   // ---------------- HANDSHAKE ----------------
+/*
+    t_msg_tipo hs_cpu = MSG_HANDSHAKE_CPU;
 
-    log_info(logger, "Conexion de SCHEDULER: %d", conexion_k_scheduler);
-    log_info(logger, "Conexion de MEMORY: %d", conexion_k_memory);
+    // Scheduler
+    if (send(conexion_k_scheduler, &hs_cpu, sizeof(t_msg_tipo), 0) <= 0) {
+        log_error(logger, "Error enviando handshake a Scheduler");
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE;
+}
+
+    // Memory
+    if (send(conexion_k_memory, &hs_cpu, sizeof(t_msg_tipo), 0) <= 0) {
+        log_error(logger, "Error enviando handshake a Memory");
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE;
+}*/
+
+
+    log_info(logger, "Conectado a Kernel Scheduler correctamente");
+    log_info(logger, "Conectado a Kernel Memory correctamente");
 
 
     // 3. (futuro) Memory Sticks
 
+
     liberar_memoria(logger, config);
+
     
     return 0;
 
 }
+
+
 t_config* abrir_config(char* archivo_config){
 
     config = config_create(archivo_config);
