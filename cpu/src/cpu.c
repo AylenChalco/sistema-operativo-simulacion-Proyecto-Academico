@@ -63,16 +63,17 @@ int main(int argc, char* argv[]) {
     /* ---------------- CONEXIONES ---------------- */
 
     // 1. Kernel
+    /**
     conexion_k_scheduler = crear_conexion(ip_kernel_scheduler, puerto_kernel_scheduler);
     if (conexion_k_scheduler < 0) { 
         log_error(logger, "No se pudo conectar a Kernel SCHEDULER en %s:%s", ip_kernel_scheduler, puerto_kernel_scheduler);
         liberar_memoria(logger, config);
         return EXIT_FAILURE; }
-
+*/
     // 2. Memory
     conexion_k_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
     if (conexion_k_memory< 0) { 
-        log_error(logger, "No se pudo conectar a Kernel SCHEDULER en %s:%s", ip_kernel_memory, puerto_kernel_memory); 
+        log_error(logger, "No se pudo conectar a Kernel MEMORY en %s:%s", ip_kernel_memory, puerto_kernel_memory); 
         liberar_memoria(logger, config);
         return EXIT_FAILURE; }
     
