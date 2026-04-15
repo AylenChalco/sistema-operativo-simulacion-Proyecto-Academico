@@ -33,6 +33,22 @@ void* atender_clientes_km(void* arg) {
             log_info(logger, "## Memory Stick Conectada");
             break;
 
+        case MSG_HANDSHAKE_SWAP: {
+            uint32_t swap_block_size; //tamaño del bloque
+            uint32_t swap_file_size; //tamaño del swap file
+
+            if (recv(fd_cliente, &swap_block_size, sizeof(uint32_t), MSG_WAITALL) <= 0 ||
+                recv(fd_cliente, &swap_file_size, sizeof(uint32_t), MSG_WAITALL) <= 0) {
+                log_error(logger, "No se pudo recibir la metadata de SWAP");
+                close(fd_cliente);
+                return NULL;
+            }
+
+            log_info(logger, "## SWAP Conectado - Bloque: %u bytes - Total: %u bytes",
+                    swap_block_size, swap_file_size);
+            break;
+        }
+
         default:
             log_warning(logger, "Conexión desconocida recibida en FD: %d", fd_cliente);
             close(fd_cliente);
