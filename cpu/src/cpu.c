@@ -18,6 +18,7 @@ int main(int argc, char* argv[]) {
 
     int conexion_k_scheduler;
     int conexion_k_memory;
+    int conexion_m_stick;
 	
 
     /* ---------------- VALIDO LOS PARAMETROS ---------------- */
@@ -70,10 +71,17 @@ int main(int argc, char* argv[]) {
         liberar_memoria(logger, config);
         return EXIT_FAILURE; }
 */
-    // 2. Memory
+    // 2. Kernel Memory
     conexion_k_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
     if (conexion_k_memory< 0) { 
         log_error(logger, "No se pudo conectar a Kernel MEMORY en %s:%s", ip_kernel_memory, puerto_kernel_memory); 
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE; }
+
+    //3. Memory Stick 
+    conexion_m_stick = crear_conexion(ip_stick, puerto_stick);
+    if (conexion_m_stick< 0) { 
+        log_error(logger, "No se pudo conectar a MEMORY STICK en %s:%s", ip_stick, puerto_stick); 
         liberar_memoria(logger, config);
         return EXIT_FAILURE; }
     
