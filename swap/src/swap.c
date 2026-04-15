@@ -48,11 +48,25 @@ int iniciar_swap(char* config_path) {
     fd_kernel_memory = crear_conexion(ip, puerto);
     if (fd_kernel_memory < 0) return -1;
 
+    //Enviando handshake a Kernel Memory
     t_msg_tipo handshake = MSG_HANDSHAKE_SWAP;
-    if (send(fd_kernel_memory, &handshake, sizeof(t_msg_tipo), 0) <= 0 || 
-        send(fd_kernel_memory, &block_size, sizeof(uint32_t), 0) <= 0 ||
-        send(fd_kernel_memory, &swap_file_size, sizeof(uint32_t), 0) <= 0) {
+    if (send(fd_kernel_memory, &handshake, sizeof(t_msg_tipo), 0) <= 0) {
         log_error(logger, "No se pudo enviar la informacion inicial a Kernel Memory");
+        return -1;
+    }
+
+    //Recibiendo Handshake de Kernel Memory
+    t_msg_tipo respuesta;
+
+    if (recv(fd_kernel_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
+        log_error(logger, "No se pudo recibir el handshake de Kernel Memory");
+        return -1;
+    }
+
+    //Enviando descripción del SWAP
+    if (send(fd_kernel_memory, &block_size, sizeof(uint32_t), 0) <= 0 ||
+        send(fd_kernel_memory, &swap_file_size, sizeof(uint32_t), 0) <= 0) {
+        log_error(logger, "No se pudo enviar la metadata de SWAP");
         return -1;
     }
 
