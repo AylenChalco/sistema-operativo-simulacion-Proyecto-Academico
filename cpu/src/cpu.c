@@ -70,9 +70,12 @@ int main(int argc, char* argv[]) {
         log_error(logger, "No se pudo conectar a Kernel SCHEDULER en %s:%s", ip_kernel_scheduler, puerto_kernel_scheduler);
         liberar_memoria(logger, config);
         return EXIT_FAILURE; }
-    else{
-        log_info(logger, "Conectado a Kernel Scheduler correctamente");
-    }
+
+    log_info(logger, "Conectado a Kernel Scheduler correctamente");
+    t_msg_tipo hs = MSG_HANDSHAKE_CPU;
+    send(conexion_k_memory, &hs, sizeof(t_msg_tipo), 0);
+    log_info(logger, "Handshake enviado a Kernel Scheduler");
+    
 */
     // 2. Kernel Memory
 /*
@@ -97,6 +100,16 @@ int main(int argc, char* argv[]) {
     t_msg_tipo hs = MSG_HANDSHAKE_CPU;
     send(conexion_m_stick, &hs, sizeof(t_msg_tipo), 0);
     log_info(logger, "Handshake enviado a Memory Stick");
+
+    /* ---------------- ESPERA 10 SEG ---------------- */
+    sleep(10);
+
+    /*Para que nunca se interrumpan, descomenta esto y comenta los 10 segundos*/
+    /*
+    while (1) {
+    sleep(1);
+    }*/
+    //Para salir Ctrl+C
     
     
 
@@ -104,8 +117,8 @@ int main(int argc, char* argv[]) {
 
     //close(conexion_k_scheduler);
     //close(conexion_k_memory);
-    //close(conexion_m_stick);
-    //liberar_memoria(logger, config);
+    close(conexion_m_stick);
+    liberar_memoria(logger, config);
 
     
     return 0;
