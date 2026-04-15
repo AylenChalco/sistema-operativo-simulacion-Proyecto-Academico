@@ -84,6 +84,8 @@ int main(int argc, char* argv[]) {
         log_error(logger, "No se pudo conectar a MEMORY STICK en %s:%s", ip_stick, puerto_stick); 
         liberar_memoria(logger, config);
         return EXIT_FAILURE; }
+
+        /*Cometario extra*/
     
    // ---------------- HANDSHAKE ----------------
 /*
