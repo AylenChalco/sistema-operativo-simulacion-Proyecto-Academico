@@ -66,6 +66,10 @@ int main(int argc, char* argv[]) {
     // 2. Memory
     conexion_k_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
 
+    log_info(logger, "Conexion de SCHEDULER: %d", conexion_k_scheduler);
+    log_info(logger, "Conexion de MEMORY: %d", conexion_k_memory);
+
+
     // 3. (futuro) Memory Sticks
 
     liberar_memoria(logger, config);
