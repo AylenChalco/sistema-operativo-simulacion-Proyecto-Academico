@@ -5,7 +5,8 @@
 #include <stdlib.h>
 #include <commons/log.h>
 #include <commons/config.h>
-#include <utils/sockets.h>  // o donde tengas utils
+#include <utils/sockets.h>
+#include <utils/protocolo.h>  // o donde tengas utils
 
 // Variables globales (si las vas a usar en varios archivos)
 extern t_log* logger;

@@ -70,13 +70,22 @@ int main(int argc, char* argv[]) {
         log_error(logger, "No se pudo conectar a Kernel SCHEDULER en %s:%s", ip_kernel_scheduler, puerto_kernel_scheduler);
         liberar_memoria(logger, config);
         return EXIT_FAILURE; }
+    else{
+        log_info(logger, "Conectado a Kernel Scheduler correctamente");
+    }
 */
     // 2. Kernel Memory
+/*
     conexion_k_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
     if (conexion_k_memory< 0) { 
         log_error(logger, "No se pudo conectar a Kernel MEMORY en %s:%s", ip_kernel_memory, puerto_kernel_memory); 
         liberar_memoria(logger, config);
         return EXIT_FAILURE; }
+    log_info(logger, "Conectado a Kernel Memory correctamente");
+    t_msg_tipo hs = MSG_HANDSHAKE_CPU;
+    send(conexion_k_memory, &hs, sizeof(t_msg_tipo), 0);
+    log_info(logger, "Handshake enviado a Kernel Memory");*/
+    
 
     //3. Memory Stick 
     conexion_m_stick = crear_conexion(ip_stick, puerto_stick);
@@ -84,36 +93,19 @@ int main(int argc, char* argv[]) {
         log_error(logger, "No se pudo conectar a MEMORY STICK en %s:%s", ip_stick, puerto_stick); 
         liberar_memoria(logger, config);
         return EXIT_FAILURE; }
-
-        /*Cometario extra*/
+    log_info(logger, "Conectado a Memory Stick correctamente");
+    t_msg_tipo hs = MSG_HANDSHAKE_CPU;
+    send(conexion_m_stick, &hs, sizeof(t_msg_tipo), 0);
+    log_info(logger, "Handshake enviado a Memory Stick");
     
-   // ---------------- HANDSHAKE ----------------
-/*
-    t_msg_tipo hs_cpu = MSG_HANDSHAKE_CPU;
+    
 
-    // Scheduler
-    if (send(conexion_k_scheduler, &hs_cpu, sizeof(t_msg_tipo), 0) <= 0) {
-        log_error(logger, "Error enviando handshake a Scheduler");
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE;
-}
+    /* ---------------- LIBERAR MEMORIA ---------------- */
 
-    // Memory
-    if (send(conexion_k_memory, &hs_cpu, sizeof(t_msg_tipo), 0) <= 0) {
-        log_error(logger, "Error enviando handshake a Memory");
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE;
-}*/
-
-
-    log_info(logger, "Conectado a Kernel Scheduler correctamente");
-    log_info(logger, "Conectado a Kernel Memory correctamente");
-
-
-    // 3. (futuro) Memory Sticks
-
-
-    liberar_memoria(logger, config);
+    //close(conexion_k_scheduler);
+    //close(conexion_k_memory);
+    //close(conexion_m_stick);
+    //liberar_memoria(logger, config);
 
     
     return 0;
