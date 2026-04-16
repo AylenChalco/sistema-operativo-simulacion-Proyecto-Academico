@@ -92,14 +92,52 @@ int main(int argc, char* argv[]) {
 
     //3. Memory Stick 
     conexion_m_stick = crear_conexion(ip_stick, puerto_stick);
-    if (conexion_m_stick< 0) { 
-        log_error(logger, "No se pudo conectar a MEMORY STICK en %s:%s", ip_stick, puerto_stick); 
+
+    if (conexion_m_stick < 0) { 
+        log_error(logger, "Fallo conexion a Memory Stick en %s:%s", ip_stick, puerto_stick); 
         liberar_memoria(logger, config);
-        return EXIT_FAILURE; }
-    log_info(logger, "Conectado a Memory Stick correctamente");
+        return EXIT_FAILURE; 
+    }
+
+    log_info(logger, "Conexion establecida con Memory Stick - FD: %d", conexion_m_stick);
+
+    /* ---------------- HANDSHAKE ---------------- */
+
     t_msg_tipo hs = MSG_HANDSHAKE_CPU;
-    send(conexion_m_stick, &hs, sizeof(t_msg_tipo), 0);
-    log_info(logger, "Handshake enviado a Memory Stick");
+    t_msg_tipo respuesta;
+
+    log_info(logger, "Enviando handshake a Memory Stick");
+
+    if (send(conexion_m_stick, &hs, sizeof(t_msg_tipo), 0) <= 0) {
+        log_error(logger, "Error enviando handshake a Memory Stick");
+        close(conexion_m_stick);
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE;
+    }
+
+    log_info(logger, "Handshake enviado correctamente, esperando respuesta...");
+
+    int bytes = recv(conexion_m_stick, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
+
+    if (bytes <= 0) {
+        log_error(logger, "Error recibiendo handshake de Memory Stick (bytes: %d)", bytes);
+        close(conexion_m_stick);
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE;
+    }
+
+    log_info(logger, "Respuesta de handshake recibida: %d", respuesta);
+
+    // ---------------- VALIDACION ----------------
+/*
+    if (respuesta != MSG_HANDSHAKE_OK) {
+        log_error(logger, "Handshake rechazado por Memory Stick");
+        close(conexion_m_stick);
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE;
+    }
+
+    log_info(logger, "Handshake exitoso con Memory Stick");*/
 
     /* ---------------- ESPERA 10 SEG ---------------- */
     sleep(10);
