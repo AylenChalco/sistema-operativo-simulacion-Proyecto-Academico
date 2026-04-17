@@ -1,4 +1,7 @@
 #include "cpu.h"
+#include "conexiones.h"
+
+#include <unistd.h>     // close, sleep
 
 t_log*    logger;
 t_config* config;
@@ -16,9 +19,9 @@ int main(int argc, char* argv[]) {
     char* ip_stick;
     char* puerto_stick;
 
-    int conexion_k_scheduler;
-    int conexion_k_memory;
-    int conexion_m_stick;
+    int conexion_k_scheduler =-1;
+    int conexion_k_memory    =-1;
+    int conexion_m_stick     =-1;
 	
 
     /* ---------------- VALIDO LOS PARAMETROS ---------------- */
@@ -63,136 +66,42 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- CONEXIONES ---------------- */
 
-    //1. Kernel
-    
-    conexion_k_scheduler = crear_conexion(ip_kernel_scheduler, puerto_kernel_scheduler);
-    
-    if (conexion_k_scheduler < 0) { 
-        log_error(logger, "Fallo conexion a Kernel SCHEDULER en %s:%s", ip_kernel_scheduler, puerto_kernel_scheduler);
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE; }
+    // ---------------- KERNEL SCHEDULER ----------------
 
-    log_info(logger, "Conectado a Kernel Scheduler correctamente");
-
-    /* ---------------- HANDSHAKE ---------------- */
-
-    t_msg_tipo hs = MSG_HANDSHAKE_CPU;
-    t_msg_tipo respuesta;
-
-    log_info(logger, "Enviando handshake a Kernel Sheduler");
-
-    send(conexion_k_scheduler, &hs, sizeof(t_msg_tipo), 0);
-    log_info(logger, "Handshake enviado a Kernel Scheduler");
-
-    if (send(conexion_k_scheduler, &hs, sizeof(t_msg_tipo), 0) <= 0) {
-        log_error(logger, "Error enviando handshake a Kernel Scheduler");
-        close(conexion_k_scheduler);
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE;
-    }
-
-    log_info(logger, "Handshake enviado correctamente, esperando respuesta...");
-
-    int bytes = recv(conexion_k_scheduler, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
-
-    if (bytes <= 0) {
-        log_error(logger, "Error recibiendo handshake de Kernel Scheduler (bytes: %d)", bytes);
-        close(conexion_k_scheduler);
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE;
-    }
-
-    log_info(logger, "Respuesta de handshake recibida: %d", respuesta);
-    
-
-    // 2. Kernel Memory
-
-    conexion_k_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
-
-    if (conexion_k_memory< 0) { 
-        log_error(logger, "Fallo conexion a Kernel MEMORY en %s:%s", ip_kernel_memory, puerto_kernel_memory); 
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE; }
-
-    log_info(logger, "Conexion establecida con Kernel Memory");
-
-    /* ---------------- HANDSHAKE ---------------- */
-
-    t_msg_tipo hs = MSG_HANDSHAKE_CPU;
-    t_msg_tipo respuesta;
-
-    log_info(logger, "Enviando handshake a Kernel Memory");
-
-    if (send(conexion_k_memory, &hs, sizeof(t_msg_tipo), 0) <= 0) {
-        log_error(logger, "Error enviando handshake a Memory Stick");
-        close(conexion_k_memory);
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE;
-    }
-
-    log_info(logger, "Handshake enviado correctamente, esperando respuesta...");
-
-    int bytes = recv(conexion_k_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
-
-    if (bytes <= 0) {
-        log_error(logger, "Error recibiendo handshake de Kernel Memory (bytes: %d)", bytes);
-        close(conexion_k_memory);
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE;
-    }
-
-    log_info(logger, "Respuesta de handshake recibida: %d", respuesta);
-
-    
-
-    //3. Memory Stick 
-    conexion_m_stick = crear_conexion(ip_stick, puerto_stick);
-
-    if (conexion_m_stick < 0) { 
-        log_error(logger, "Fallo conexion a Memory Stick en %s:%s", ip_stick, puerto_stick); 
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE; 
-    }
-
-    log_info(logger, "Conexion establecida con Memory Stick - FD: %d", conexion_m_stick);
-
-    /* ---------------- HANDSHAKE ---------------- */
-
-    t_msg_tipo hs = MSG_HANDSHAKE_CPU;
-    t_msg_tipo respuesta;
-
-    log_info(logger, "Enviando handshake a Memory Stick");
-
-    if (send(conexion_m_stick, &hs, sizeof(t_msg_tipo), 0) <= 0) {
-        log_error(logger, "Error enviando handshake a Memory Stick");
-        close(conexion_m_stick);
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE;
-    }
-
-    log_info(logger, "Handshake enviado correctamente, esperando respuesta...");
-
-    int bytes = recv(conexion_m_stick, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
-
-    if (bytes <= 0) {
-        log_error(logger, "Error recibiendo handshake de Memory Stick (bytes: %d)", bytes);
-        close(conexion_m_stick);
-        liberar_memoria(logger, config);
-        return EXIT_FAILURE;
-    }
-
-    log_info(logger, "Respuesta de handshake recibida: %d", respuesta);
-
-    // ---------------- VALIDACION ----------------
 /*
-    if (respuesta != MSG_HANDSHAKE_OK) {
-        log_error(logger, "Handshake rechazado por Memory Stick");
-        close(conexion_m_stick);
+    conexion_k_scheduler = conectar_y_handshake_scheduler(
+        ip_kernel_scheduler,
+        puerto_kernel_scheduler,
+        logger
+    );
+
+    if (conexion_k_scheduler < 0) {
+        log_error(logger, "Error con Kernel Scheduler");
         liberar_memoria(logger, config);
         return EXIT_FAILURE;
     }
 
-    log_info(logger, "Handshake exitoso con Memory Stick");*/
+    // ---------------- KERNEL MEMORY ---------------- 
+
+    conexion_k_memory = conectar_y_handshake_memory(ip_kernel_memory,puerto_kernel_memory,logger);
+
+    if (conexion_k_memory < 0) {
+        log_error(logger, "Error con Kernel Memory");
+        cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick, logger);
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE;
+    }
+*/
+    // ---------------- MEMORY STICK ----------------
+
+    conexion_m_stick = conectar_y_handshake_stick(ip_stick,puerto_stick,logger);
+
+    if (conexion_m_stick < 0) {
+        log_error(logger, "Error con Memory Stick");
+        cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick, logger);
+        liberar_memoria(logger, config);
+        return EXIT_FAILURE;
+    }
 
     /* ---------------- ESPERA 10 SEG ---------------- */
     sleep(10);
@@ -208,9 +117,7 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- LIBERAR MEMORIA ---------------- */
 
-    //close(conexion_k_scheduler);
-    //close(conexion_k_memory);
-    close(conexion_m_stick);
+    cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick, logger);
     liberar_memoria(logger, config);
 
     
@@ -276,3 +183,22 @@ void liberar_memoria(t_log* logger, t_config * config){
     
     
 }
+
+void cerrar_conexiones(int c_scheduler, int c_memory, int c_stick, t_log* logger){
+    if (c_scheduler != -1) {
+        close(c_scheduler);
+        log_info(logger, "Conexion Kernel Scheduler cerrada");
+    }
+
+    if (c_scheduler != -1) {
+        close(c_scheduler);
+        log_info(logger, "Conexion Kernel Memory cerrada");
+    }
+
+    if (c_memory != -1) {
+        close(c_memory);
+        log_info(logger, "Conexion Memory Stick cerrada");
+    }
+
+} 
+

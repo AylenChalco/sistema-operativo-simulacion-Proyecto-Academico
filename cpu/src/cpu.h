@@ -17,6 +17,7 @@ extern t_config* config;
 t_config* abrir_config(char* archivo_config);
 t_log* iniciar_logger_CPU(char* id, char* log_level);
 void liberar_memoria(t_log* logger, t_config * config);
+void cerrar_conexiones(int c_scheduler, int c_memory, int c_stick, t_log* logger);
 
 
 #endif
