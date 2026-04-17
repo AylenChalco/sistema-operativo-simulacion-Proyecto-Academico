@@ -56,6 +56,21 @@ int main(int argc, char* argv[]) {
 /*-----------CONEXION A KERNEL MEMORY---------------*/
     int fd_kernel_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
 
+    //Enviando handshake a Kernel Memory
+    t_msg_tipo handshake = MSG_HANDSHAKE_SWAP;
+    if (send(fd_kernel_memory, &handshake, sizeof(t_msg_tipo), 0) <= 0) {
+        log_error(logger, "No se pudo enviar la informacion inicial a Kernel Memory");
+        return -1;
+    }
+
+    //Recibiendo Handshake de Kernel Memory
+    t_msg_tipo respuesta;
+
+    if (recv(fd_kernel_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
+        log_error(logger, "No se pudo recibir el handshake de Kernel Memory");
+        return -1;
+    }
+    
     if(fd_kernel_memory < 0){
         log_error(logger, "No se pudo conectar a Kernel Memory en %s:%s", ip_kernel_memory,puerto_kernel_memory);
         exit(EXIT_FAILURE); //podia comentarse para pobar igual el servidor
