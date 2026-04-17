@@ -30,7 +30,8 @@ static int conectar_y_handshake_generico(char* ip, char* puerto, t_log* logger, 
     }
 
     log_info(logger, "Handshake enviado correctamente, esperando respuesta...");
-
+/*
+    
     int bytes = recv(conexion, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
 
     if (bytes <= 0) {
@@ -41,7 +42,7 @@ static int conectar_y_handshake_generico(char* ip, char* puerto, t_log* logger, 
 
     log_info(logger, "Respuesta de handshake de %s: %d", nombre_modulo, respuesta);
 
-/*
+
     if (respuesta != MSG_HANDSHAKE_OK) {
         log_error(logger, "Handshake rechazado por %s", nombre_modulo);
         close(conexion);
