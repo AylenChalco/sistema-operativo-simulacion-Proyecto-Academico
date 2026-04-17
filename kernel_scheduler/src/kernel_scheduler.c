@@ -48,6 +48,7 @@ int main(int argc, char* argv[]) {
 
     // --- LISTAS ---
     conexiones_init();
+    mutex_init();
 
     // --- PLANIFICADOR --- 
     int num_colas = 0;

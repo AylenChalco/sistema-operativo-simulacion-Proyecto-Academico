@@ -7,6 +7,7 @@
 #include <commons/collections/queue.h>
 #include <pthread.h>
 #include <stdbool.h>
+#include <unistd.h>
 
 // --- Estado del proceso ---
 typedef enum {
@@ -34,6 +35,10 @@ typedef struct {
     int       fd_cpu;        // fd de la CPU que lo está ejecutando (-1 si no ejecuta)
     long      tiempo_bloqueo; // timestamp de cuando entró a BLOCK (para mediano plazo)
 } t_proceso;
+
+// --- Compactación ---
+extern bool compactando;
+extern pthread_mutex_t mutex_compactacion;
 
 // --- Colas por estado ---
 extern t_queue* cola_new;
@@ -74,5 +79,9 @@ void* hilo_largo_plazo(void* arg);
 void* hilo_corto_plazo(void* arg);
 void* hilo_mediano_plazo(void* arg);
 char* estado_to_string(t_estado estado);
+void bloquear_proceso(t_proceso* proceso);
+void* hilo_timer_suspension(void* arg);
+void fin_compactacion();
+void iniciar_compactacion();
 
 #endif
