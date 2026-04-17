@@ -68,7 +68,7 @@ int main(int argc, char* argv[]) {
 
     // ---------------- KERNEL SCHEDULER ----------------
     //DESCOMENTAR
-/*
+
     conexion_k_scheduler = conectar_y_handshake_scheduler(
         ip_kernel_scheduler,
         puerto_kernel_scheduler,
@@ -80,7 +80,7 @@ int main(int argc, char* argv[]) {
         liberar_memoria(logger, config);
         return EXIT_FAILURE;
     }
-*/
+
     // ---------------- KERNEL MEMORY ---------------- 
 
     conexion_k_memory = conectar_y_handshake_memory(ip_kernel_memory,puerto_kernel_memory,logger);
