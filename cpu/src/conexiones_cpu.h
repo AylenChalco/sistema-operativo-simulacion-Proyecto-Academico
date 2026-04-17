@@ -1,5 +1,5 @@
-#ifndef CONEXIONES_H
-#define CONEXIONES_H
+#ifndef CONEXIONES_CPU_H
+#define CONEXIONES_CPU_H
 
 #include <commons/log.h>
 

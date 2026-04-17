@@ -24,6 +24,16 @@ void* atender_cpu(void* fd_ptr){
 
         case MSG_HANDSHAKE_CPU:
             log_info(logger, "## CPU conectada - FD: %d", fd);
+        
+        //// Respondemos con nuestro código para confirmar identidad
+        t_msg_tipo respuesta = MSG_HANDSHAKE_MEMORY_STICK;
+
+        if (send(fd, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
+            log_error(logger, "Error enviando handshake a CPU - FD: %d", fd);
+            close(fd);
+            return NULL;
+        }
+
             break;
 
         default:

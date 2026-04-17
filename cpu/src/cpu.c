@@ -1,5 +1,5 @@
 #include "cpu.h"
-#include "conexiones.h"
+#include "conexiones_cpu.h"
 
 #include <unistd.h>     // close, sleep
 
@@ -67,7 +67,7 @@ int main(int argc, char* argv[]) {
     /* ---------------- CONEXIONES ---------------- */
 
     // ---------------- KERNEL SCHEDULER ----------------
-
+    //DESCOMENTAR
 /*
     conexion_k_scheduler = conectar_y_handshake_scheduler(
         ip_kernel_scheduler,
@@ -80,7 +80,7 @@ int main(int argc, char* argv[]) {
         liberar_memoria(logger, config);
         return EXIT_FAILURE;
     }
-
+*/
     // ---------------- KERNEL MEMORY ---------------- 
 
     conexion_k_memory = conectar_y_handshake_memory(ip_kernel_memory,puerto_kernel_memory,logger);
@@ -91,7 +91,7 @@ int main(int argc, char* argv[]) {
         liberar_memoria(logger, config);
         return EXIT_FAILURE;
     }
-*/
+
     // ---------------- MEMORY STICK ----------------
 
     conexion_m_stick = conectar_y_handshake_stick(ip_stick,puerto_stick,logger);
@@ -103,16 +103,12 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    /* ---------------- ESPERA 10 SEG ---------------- */
-    sleep(10);
-
-    /*Para que nunca se interrumpan, descomenta esto y comenta los 10 segundos*/
-    /*
+    /* ---------------- ESPERA ---------------- */
+    // Para testing continuo:
     while (1) {
-    sleep(1);
-    }*/
-    //Para salir Ctrl+C
-    
+        sleep(1);
+    }
+    // Para salir Ctrl+C
     
 
     /* ---------------- LIBERAR MEMORIA ---------------- */
