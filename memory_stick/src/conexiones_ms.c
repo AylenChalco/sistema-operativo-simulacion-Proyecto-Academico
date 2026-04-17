@@ -5,40 +5,45 @@
 #include <sys/socket.h>  // recv
 
 
-void* atender_cpu(void* fd_ptr){
+void* atender_cpu(void* arg){
 
-    int fd = *(int*)fd_ptr;
-    free(fd_ptr);
+    int fd_cliente = *(int*)arg;
+    free(arg);
 
-    // HANDSHAKE INICIAL
+    // ------------------ HANDSHAKE INICIAL --------------
     t_msg_tipo tipo;
-    int bytes = recv(fd, &tipo, sizeof(t_msg_tipo), 0);
 
+    // Recibimos el tipo de handshake
+    int bytes = recv(fd_cliente, &tipo, sizeof(t_msg_tipo), 0);
+
+    //validamos respuesta
     if(bytes <= 0){
-        log_error(logger, "Error en handshake");
-        close(fd);
+        log_error(logger, "Error al recibir handshake");
+        close(fd_cliente);
         return NULL;
     }
 
+    //confirmamos que el handshake sea CPU
     switch (tipo) {
-
         case MSG_HANDSHAKE_CPU:
-            log_info(logger, "## CPU conectada - FD: %d", fd);
         
-        //// Respondemos con nuestro código para confirmar identidad
-        t_msg_tipo respuesta = MSG_HANDSHAKE_MEMORY_STICK;
+            // Respondemos con nuestro código para confirmar identidad
+            t_msg_tipo respuesta = MSG_HANDSHAKE_MEMORY_STICK;
+            send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
 
-        if (send(fd, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
-            log_error(logger, "Error enviando handshake a CPU - FD: %d", fd);
-            close(fd);
-            return NULL;
-        }
-
+            // Validamos que nuestro codigo se ha enviado
+            if (send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
+                log_error(logger, "Error enviando handshake a CPU - FD: %d", fd_cliente);
+                close(fd_cliente);
+                return NULL;
+            }
+            //lOG obligatorio
+            log_info(logger, "## CPU conectada - FD: %d", fd_cliente);
             break;
 
         default:
-            log_error(logger, "Conexion invalida - FD: %d", fd);
-            close(fd);
+            log_error(logger, "Conexion invalida - FD: %d", fd_cliente);
+            close(fd_cliente);
             return NULL;
     }
 
@@ -47,11 +52,12 @@ void* atender_cpu(void* fd_ptr){
 
         log_info(logger, "Esperando operacion...");
 
-        int op = recibir_operacion(fd);
+        int op = recibir_operacion(fd_cliente);
 
         if(op == -1){
-            log_error(logger, "CPU desconectada - FD: %d", fd);
-            close(fd);
+            log_error(logger, "CPU desconectada - FD: %d", fd_cliente);
+            close(fd_cliente);
+            log_info(logger, "Esperando operacion...");
             return NULL;
         }
 
@@ -66,8 +72,8 @@ void* atender_cpu(void* fd_ptr){
                 break;
 
             default:
-                log_error(logger, "Operacion desconocida - FD: %d", fd);
-                close(fd);
+                log_error(logger, "Operacion desconocida - FD: %d", fd_cliente);
+                close(fd_cliente);
                 return NULL;
         }
     }

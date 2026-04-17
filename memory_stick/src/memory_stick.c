@@ -54,13 +54,13 @@ int main(int argc, char* argv[]) {
 
 
 /*-----------CONEXION A KERNEL MEMORY---------------*/
-    /*int fd_kernel_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
+    int fd_kernel_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
 
     if(fd_kernel_memory < 0){
         log_error(logger, "No se pudo conectar a Kernel Memory en %s:%s", ip_kernel_memory,puerto_kernel_memory);
         exit(EXIT_FAILURE); //podia comentarse para pobar igual el servidor
     }
-    log_info(logger, "## Conectado a Kernel Memory");*/
+    log_info(logger, "## Conectado a Kernel Memory");
 
 
 /*------------SERVIDOR PARA CPUs-----------------*/
@@ -93,12 +93,11 @@ int main(int argc, char* argv[]) {
 }
 
 int recibir_operacion(int fd){
-    log_info(logger, "Esperando operacion...");
     int op;
     int bytes = recv(fd, &op, sizeof(int), 0);
 
     if(bytes <= 0){
-        log_error(logger, "CPU desconectada");
+        log_error(logger, "CPU desconectada - FD: %d", fd);
         close(fd);
         return -1;
     }
