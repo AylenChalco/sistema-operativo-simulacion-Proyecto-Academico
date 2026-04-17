@@ -55,18 +55,10 @@ int main(int argc, char* argv[]) {
     
     logger = iniciar_logger_CPU(id, log_level) ;
 
-    /* ---------------- MUESTRO DATOS POR PANTALLA PARA VALIDAR ---------------- */
-    log_info(logger, "IP_KERNEL_SCHEDULER: %s", ip_kernel_scheduler);
-    log_info(logger, "PUERTO_KERNEL_SCHEDULER: %s", puerto_kernel_scheduler);
-    log_info(logger, "IP_KERNEL_MEMORY: %s", ip_kernel_memory);
-    log_info(logger, "PUERTO_KERNEL_MEMORY: %s", puerto_kernel_memory);
-    log_info(logger, "IP_MEMORY_STICK: %s", ip_stick);
-    log_info(logger, "PUERTO_MEMORY_STICK: %s", puerto_stick);
-    log_info(logger, "LOG_LEVEL: %s", log_level);
 
     /* ---------------- CONEXIONES ---------------- */
 
-    // ---------------- KERNEL SCHEDULER ----------------
+    /* ---------------- KERNEL SCHEDULER ---------------- */
     //DESCOMENTAR
 
     conexion_k_scheduler = conectar_y_handshake_scheduler(
@@ -81,7 +73,7 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    // ---------------- KERNEL MEMORY ---------------- 
+    /* ---------------- KERNEL MEMORY ---------------- */
 
     conexion_k_memory = conectar_y_handshake_memory(ip_kernel_memory,puerto_kernel_memory,logger);
 
@@ -92,7 +84,7 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    // ---------------- MEMORY STICK ----------------
+    /* ---------------- MEMORY STICK ---------------- */
 
     conexion_m_stick = conectar_y_handshake_stick(ip_stick,puerto_stick,logger);
 
@@ -186,13 +178,13 @@ void cerrar_conexiones(int c_scheduler, int c_memory, int c_stick, t_log* logger
         log_info(logger, "Conexion Kernel Scheduler cerrada");
     }
 
-    if (c_scheduler != -1) {
-        close(c_scheduler);
+    if (c_memory != -1) {
+        close(c_memory);
         log_info(logger, "Conexion Kernel Memory cerrada");
     }
 
-    if (c_memory != -1) {
-        close(c_memory);
+    if (c_stick != -1) {
+        close(c_stick);
         log_info(logger, "Conexion Memory Stick cerrada");
     }
 
