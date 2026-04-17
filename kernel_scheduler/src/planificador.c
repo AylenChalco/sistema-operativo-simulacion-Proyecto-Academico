@@ -28,6 +28,10 @@ pthread_mutex_t mutex_cond_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t  cond_new         = PTHREAD_COND_INITIALIZER;
 pthread_mutex_t mutex_cond_new   = PTHREAD_MUTEX_INITIALIZER;
 
+// --- Compactación ---
+bool compactando = false;
+pthread_mutex_t mutex_compactacion = PTHREAD_MUTEX_INITIALIZER;
+
 // SUSPENSION TIME
 int suspension_timeout;
 
@@ -51,6 +55,49 @@ char* estado_to_string(t_estado estado) {
         case EXIT_STATE: return "EXIT";
         default:         return "DESCONOCIDO";
     }
+}
+
+void iniciar_compactacion() {
+    log_info(logger, "## Inicio de compactacion");
+
+    pthread_mutex_lock(&mutex_compactacion);
+    compactando = true;
+    pthread_mutex_unlock(&mutex_compactacion);
+
+    // desalojar todos los procesos en EXEC
+    pthread_mutex_lock(&mutex_exec);
+    t_list_iterator* lista_exec_iterator = list_iterator_create(lista_exec);
+    while (list_iterator_has_next(lista_exec_iterator)) {
+        t_proceso* proceso = list_iterator_next(lista_exec_iterator);
+        list_iterator_remove(lista_exec_iterator);
+
+        // Los paso a READY
+        proceso_transicion(proceso, READY);
+
+        pthread_mutex_lock(&mutex_ready);
+        if (algoritmo_activo == CMN) {
+            t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
+            list_add_in_index(cola->elements, 0, proceso);
+        } else {
+            list_add_in_index(cola_ready->elements, 0, proceso);
+        }
+        pthread_mutex_unlock(&mutex_ready);
+    }
+    list_iterator_destroy(lista_exec_iterator);
+    pthread_mutex_unlock(&mutex_exec);
+}
+
+
+void fin_compactacion() {
+    log_info(logger, "## Fin de compactacion");
+
+    pthread_mutex_lock(&mutex_compactacion);
+    compactando = false;
+    pthread_mutex_unlock(&mutex_compactacion);
+
+    pthread_mutex_lock(&mutex_cond_ready);
+    pthread_cond_signal(&cond_ready);
+    pthread_mutex_unlock(&mutex_cond_ready);
 }
 
 void planificador_init(t_algoritmo algoritmo, int quantum, int num_colas, char** algoritmos_colas) {
@@ -132,6 +179,14 @@ void* hilo_corto_plazo(void* arg) {
         // esperar a que haya algo en READY
         pthread_mutex_lock(&mutex_cond_ready);
         while (1) {
+            pthread_mutex_lock(&mutex_compactacion);
+            bool esta_compactando = compactando;
+            pthread_mutex_unlock(&mutex_compactacion);
+            if (esta_compactando) {
+                pthread_cond_wait(&cond_ready, &mutex_cond_ready);
+                continue;
+            }
+
             if (algoritmo_activo == CMN) {
                 // verificar si alguna cola multinivel tiene algo
                 bool hay_proceso = false;

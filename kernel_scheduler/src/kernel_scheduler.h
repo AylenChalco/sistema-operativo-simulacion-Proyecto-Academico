@@ -10,6 +10,7 @@
 #include <utils/sockets.h>
 #include <utils/protocolo.h>
 #include "conexiones_ks.h"
+#include "mutex.h"
 
 extern t_log*    logger;
 extern t_config* config;
