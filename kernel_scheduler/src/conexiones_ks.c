@@ -1,6 +1,7 @@
 #include "conexiones_ks.h"
 #include <stdlib.h>
 #include <sys/socket.h>
+#include <unistd.h>
 #include <commons/log.h>
 #include <commons/collections/list.h>
 #include <pthread.h>
@@ -29,14 +30,31 @@ void* atender_conexion(void* arg) {
     *fd_guardado = fd_cliente;
 
     switch (tipo) {
-        case MSG_HANDSHAKE_CPU:
+        case MSG_HANDSHAKE_CPU:{
+            t_msg_tipo respuesta = MSG_HANDSHAKE_KERNEL_SCHEDULER;
+            if (send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
+                log_warning(logger, "No se pudo responder handshake a CPU - FD: %d", fd_cliente);
+                close(fd_cliente);
+                free(fd_guardado);
+                return NULL;
+            }
+
             pthread_mutex_lock(&mutex_cpus);
             list_add(cpus_conectadas, fd_guardado);
             pthread_mutex_unlock(&mutex_cpus);
             log_info(logger, "## CPU Conectada - FD: %d", fd_cliente);
             break;
+        }
+        case MSG_HANDSHAKE_IO: {
+            t_msg_tipo respuesta = MSG_HANDSHAKE_KERNEL_SCHEDULER;
 
-        case MSG_HANDSHAKE_IO:
+            if (send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
+                log_warning(logger, "No se pudo responder handshake a IO - FD: %d", fd_cliente);
+                close(fd_cliente);
+                free(fd_guardado);
+                return NULL;
+            }
+        }
             pthread_mutex_lock(&mutex_ios);
             list_add(ios_conectadas, fd_guardado);
             pthread_mutex_unlock(&mutex_ios);
@@ -45,8 +63,9 @@ void* atender_conexion(void* arg) {
 
         default:
             log_warning(logger, "Conexion desconocida - FD: %d", fd_cliente);
+            close(fd_cliente);
             free(fd_guardado);
-            break;
+            return NULL;
     }
 
     return NULL;
