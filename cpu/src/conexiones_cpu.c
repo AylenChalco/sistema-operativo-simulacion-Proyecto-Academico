@@ -1,7 +1,7 @@
 #include "conexiones_cpu.h"
 
 
-static int conectar_y_handshake_generico(char* ip, char* puerto, t_log* logger, char* nombre_modulo, t_msg_tipo respuesta_esperada) {
+static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_modulo, t_msg_tipo respuesta_esperada) {
 
     //CREA CONEXION
     int conexion = crear_conexion(ip, puerto);
@@ -44,14 +44,14 @@ static int conectar_y_handshake_generico(char* ip, char* puerto, t_log* logger, 
     return conexion;
 }
 //KERNEL SCHEDULER
-int conectar_y_handshake_scheduler(char* ip, char* puerto, t_log* logger) {
-    return conectar_y_handshake_generico(ip, puerto, logger, "Kernel Scheduler", MSG_HANDSHAKE_KERNEL_SCHEDULER);
+int conectar_y_handshake_scheduler(char* ip, char* puerto) {
+    return conectar_y_handshake_generico(ip, puerto, "Kernel Scheduler", MSG_HANDSHAKE_KERNEL_SCHEDULER);
     }
 //KERNEL MEMORY
-int conectar_y_handshake_memory(char* ip, char* puerto, t_log* logger) {
-    return conectar_y_handshake_generico(ip, puerto, logger, "Kernel Memory", MSG_HANDSHAKE_KM);
+int conectar_y_handshake_memory(char* ip, char* puerto) {
+    return conectar_y_handshake_generico(ip, puerto, "Kernel Memory", MSG_HANDSHAKE_KM);
     }
 //MEMORY STICK
-int conectar_y_handshake_stick(char* ip, char* puerto, t_log* logger) {
-    return conectar_y_handshake_generico(ip, puerto, logger, "Memory Stick", MSG_HANDSHAKE_MEMORY_STICK);
+int conectar_y_handshake_stick(char* ip, char* puerto) {
+    return conectar_y_handshake_generico(ip, puerto, "Memory Stick", MSG_HANDSHAKE_MEMORY_STICK);
     }

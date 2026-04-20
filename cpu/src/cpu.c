@@ -61,8 +61,7 @@ int main(int argc, char* argv[]) {
 
     conexion_k_scheduler = conectar_y_handshake_scheduler(
         ip_kernel_scheduler,
-        puerto_kernel_scheduler,
-        logger
+        puerto_kernel_scheduler
     );
 
     if (conexion_k_scheduler < 0) {
@@ -73,22 +72,22 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- KERNEL MEMORY ---------------- */
 
-    conexion_k_memory = conectar_y_handshake_memory(ip_kernel_memory,puerto_kernel_memory,logger);
+    conexion_k_memory = conectar_y_handshake_memory(ip_kernel_memory,puerto_kernel_memory);
 
     if (conexion_k_memory < 0) {
         log_error(logger, "Error con Kernel Memory");
-        cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick, logger);
+        cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick);
         liberar_memoria(logger, config);
         return EXIT_FAILURE;
     }
 
     /* ---------------- MEMORY STICK ---------------- */
 
-    conexion_m_stick = conectar_y_handshake_stick(ip_stick,puerto_stick,logger);
+    conexion_m_stick = conectar_y_handshake_stick(ip_stick,puerto_stick);
 
     if (conexion_m_stick < 0) {
         log_error(logger, "Error con Memory Stick");
-        cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick, logger);
+        cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick);
         liberar_memoria(logger, config);
         return EXIT_FAILURE;
     }
@@ -103,7 +102,7 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- LIBERAR MEMORIA ---------------- */
 
-    cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick, logger);
+    cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick);
     liberar_memoria(logger, config);
 
     
@@ -129,7 +128,7 @@ void liberar_memoria(t_log* logger, t_config * config){
     
 }
 
-void cerrar_conexiones(int c_scheduler, int c_memory, int c_stick, t_log* logger){
+void cerrar_conexiones(int c_scheduler, int c_memory, int c_stick){
     if (c_scheduler != -1) {
         close(c_scheduler);
         log_info(logger, "Conexion Kernel Scheduler cerrada");
