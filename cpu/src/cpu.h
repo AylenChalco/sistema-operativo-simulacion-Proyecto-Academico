@@ -5,7 +5,7 @@
 
 
 //FUNCIONES
-void liberar_memoria(t_log* logger, t_config * config);
+void liberar_memoria();
 void cerrar_conexiones(int c_scheduler, int c_memory, int c_stick);
 
 

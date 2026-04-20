@@ -45,13 +45,13 @@ static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_mo
 }
 //KERNEL SCHEDULER
 int conectar_y_handshake_scheduler(char* ip, char* puerto) {
-    return conectar_y_handshake_generico(ip, puerto, "Kernel Scheduler", MSG_HANDSHAKE_KERNEL_SCHEDULER);
+    return conectar_y_handshake_generico(ip, puerto, "KERNEL SCHEDULER", MSG_HANDSHAKE_KERNEL_SCHEDULER);
     }
 //KERNEL MEMORY
 int conectar_y_handshake_memory(char* ip, char* puerto) {
-    return conectar_y_handshake_generico(ip, puerto, "Kernel Memory", MSG_HANDSHAKE_KM);
+    return conectar_y_handshake_generico(ip, puerto, "KERNEL MEMORY", MSG_HANDSHAKE_KM);
     }
 //MEMORY STICK
 int conectar_y_handshake_stick(char* ip, char* puerto) {
-    return conectar_y_handshake_generico(ip, puerto, "Memory Stick", MSG_HANDSHAKE_MEMORY_STICK);
+    return conectar_y_handshake_generico(ip, puerto, "MEMORY STICK", MSG_HANDSHAKE_MEMORY_STICK);
     }

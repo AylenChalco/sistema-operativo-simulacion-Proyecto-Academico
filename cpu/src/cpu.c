@@ -65,8 +65,7 @@ int main(int argc, char* argv[]) {
     );
 
     if (conexion_k_scheduler < 0) {
-        log_error(logger, "Error con Kernel Scheduler");
-        liberar_memoria(logger, config);
+        liberar_memoria();
         return EXIT_FAILURE;
     }
 
@@ -75,9 +74,8 @@ int main(int argc, char* argv[]) {
     conexion_k_memory = conectar_y_handshake_memory(ip_kernel_memory,puerto_kernel_memory);
 
     if (conexion_k_memory < 0) {
-        log_error(logger, "Error con Kernel Memory");
         cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick);
-        liberar_memoria(logger, config);
+        liberar_memoria();
         return EXIT_FAILURE;
     }
 
@@ -86,9 +84,8 @@ int main(int argc, char* argv[]) {
     conexion_m_stick = conectar_y_handshake_stick(ip_stick,puerto_stick);
 
     if (conexion_m_stick < 0) {
-        log_error(logger, "Error con Memory Stick");
         cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick);
-        liberar_memoria(logger, config);
+        liberar_memoria();
         return EXIT_FAILURE;
     }
 
@@ -102,8 +99,10 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- LIBERAR MEMORIA ---------------- */
 
+    log_info(logger, "El programa funciono correctamente, ha llegado a su FIN");
+
     cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick);
-    liberar_memoria(logger, config);
+    liberar_memoria();
 
     
     return 0;
@@ -112,7 +111,7 @@ int main(int argc, char* argv[]) {
 
 
 
-void liberar_memoria(t_log* logger, t_config * config){
+void liberar_memoria(){
 
     log_info(logger, "Liberando Memoria...");
 
@@ -123,7 +122,6 @@ void liberar_memoria(t_log* logger, t_config * config){
     if(config!= NULL){
         config_destroy(config);
     }
-    
     
     
 }
