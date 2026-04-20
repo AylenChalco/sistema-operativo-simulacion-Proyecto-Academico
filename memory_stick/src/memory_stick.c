@@ -1,5 +1,4 @@
 #include "memory_stick.h"
-#include <unistd.h>
 
 t_log*    logger;
 t_config* config;
