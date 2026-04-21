@@ -18,6 +18,7 @@ static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_mo
     log_info(logger, "Enviando handshake a %s", nombre_modulo);
     
     //ENVIA HANDSHAKE Y VALIDA ENVIO
+    
     if (send(conexion, &hs, sizeof(t_msg_tipo), 0) <= 0) {
         log_error(logger, "Error enviando handshake a %s", nombre_modulo);
         close(conexion);

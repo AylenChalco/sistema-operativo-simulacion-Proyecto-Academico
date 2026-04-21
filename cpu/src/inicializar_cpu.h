@@ -3,8 +3,8 @@
 
 #include "gestor_cpu.h"
 
-t_log* iniciar_logger_CPU(char* id, char* log_level);
+void iniciar_logger_CPU(char* id, char* log_level);
 
-t_config* abrir_config(char* archivo_config);
+void abrir_config(char* archivo_config);
 
 #endif

@@ -31,9 +31,7 @@ int main(int argc, char* argv[]) {
 }
     /* ---------------- ARCHIVOS DE CONFIGURACION ---------------- */
 
-    printf("Intentando abrir CONFIG %s \n", config_path);
-
-    config = abrir_config(config_path);
+    abrir_config(config_path);
 
      /* ---------------- CARGAR VALORES DEL CONFIG ---------------- */
 
@@ -52,7 +50,7 @@ int main(int argc, char* argv[]) {
     printf("Carga de valores exitosa\n");
     /* ---------------- LOGGING ---------------- */
     
-    logger = iniciar_logger_CPU(id, log_level) ;
+    iniciar_logger_CPU(id, log_level) ;
 
 
     /* ---------------- CONEXIONES ---------------- */
