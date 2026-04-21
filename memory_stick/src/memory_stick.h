@@ -2,11 +2,20 @@
 #define MEMORY_STICK_H
 
 #include "gestor_memory_stick.h"
+#include "inicializar_memory_stick.h"
 #include "conexiones_ms.h"
 
+//variables globales
+char* log_level_str;
+char* ip_kernel_memory;
+char* puerto_kernel_memory;
+char* puerto_escucha;
+t_log* logger;
+t_config* config;
+char* config_path;
+void* memoria;
+int tamanio_memoria;
 
 //funciones
-t_config* iniciar_config(char* archivo_config);
 void liberar_memoria();
-
 #endif

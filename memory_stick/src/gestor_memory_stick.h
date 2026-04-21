@@ -13,10 +13,16 @@
 #include <unistd.h>
 #include <sys/socket.h>
 
-//VARIABLES GLOBALES DE MEMORY STICK
+//variables archivo config
+extern char* log_level_str;
+extern char* ip_kernel_memory;
+extern char* puerto_kernel_memory;
+extern char* puerto_escucha;
 
+//variables globales
 extern t_log* logger;
 extern t_config* config;
+extern char* config_path;
 extern void* memoria;
 extern int tamanio_memoria;
 

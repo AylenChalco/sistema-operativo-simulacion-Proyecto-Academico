@@ -1,0 +1,31 @@
+#include "inicializar_memory_stick.h"
+
+void inicializar_memory_stick(){
+    inicializar_config();
+    inicializar_logger();
+
+}
+void inicializar_logger(){
+    logger = log_create("memory_stick.log", "MEMORY_STICK", true, log_level_from_string(log_level_str));
+    if (!logger) {
+            fprintf(stderr, "Error al crear logger\n");
+            config_destroy(config);
+            exit(EXIT_FAILURE);
+        }
+    }
+
+
+void inicializar_config(){
+    config = config_create(config_path);
+
+    if(config == NULL){
+        printf("Error al abrir config\n");
+        exit(EXIT_FAILURE);
+    }
+
+    log_level_str = config_get_string_value(config, "LOG_LEVEL");
+    ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
+    puerto_kernel_memory = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
+    puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+
+}

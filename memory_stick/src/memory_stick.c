@@ -1,9 +1,5 @@
 #include "memory_stick.h"
 
-t_log*    logger;
-t_config* config;
-void* memoria;
-int tamanio_memoria;
 
 int main(int argc, char* argv[]) {
 
@@ -15,29 +11,12 @@ int main(int argc, char* argv[]) {
       }
 
     //parametros de .bin
-    char* config_path = argv[1];
+    config_path = argv[1];
     tamanio_memoria = atoi(argv[2]);
 
-    /*----------------- CONFIG -----------------*/
-    config = iniciar_config(config_path);
-
-    //variables archivo config
-    char* log_level_str = config_get_string_value(config, "LOG_LEVEL");
-    char* ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
-    char* puerto_kernel_memory = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
-    char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
-
-    /* ---------------- LOGGER ---------------- */
+    /*---------------- INICIALIZO MEMORY STICK ------------*/
+    inicializar_memory_stick();
     
-    logger = log_create("memory_stick.log", "MEMORY_STICK", true,
-             log_level_from_string(log_level_str));
-
-    if (!logger) {
-        fprintf(stderr, "Error al crear logger\n");
-        config_destroy(config);
-        exit(EXIT_FAILURE);
-    }
-
     log_info(logger, "## Memory Stick iniciando...");
     log_info(logger, "## Tamanio de memoria: %d bytes", tamanio_memoria);
 
@@ -117,19 +96,6 @@ int recibir_operacion(int fd){
     }
 
     return op;
-}
-
-
-t_config* iniciar_config(char* config_path){
-
-    t_config* config = config_create(config_path);
-
-    if(config == NULL){
-        printf("Error al abrir config\n");
-        exit(EXIT_FAILURE);
-    }
-
-    return config;
 }
 
 void liberar_memoria(){
