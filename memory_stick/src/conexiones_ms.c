@@ -1,8 +1,4 @@
 #include "conexiones_ms.h"
-#include "memory_stick.h"
-#include <unistd.h>      // close
-#include <stdlib.h>      // free
-#include <sys/socket.h>  // recv
 
 
 void* atender_cpu(void* arg){
