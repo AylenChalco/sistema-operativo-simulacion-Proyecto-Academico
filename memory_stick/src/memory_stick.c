@@ -1,5 +1,5 @@
 #include "memory_stick.h"
-
+/* ESTA 8000 el anillado*/
 
 int main(int argc, char* argv[]) {
 
