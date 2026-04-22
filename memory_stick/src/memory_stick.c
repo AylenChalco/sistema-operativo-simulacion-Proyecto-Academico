@@ -26,12 +26,9 @@ int main(int argc, char* argv[]) {
     if(memoria == NULL){
         log_error(logger, "Error al reservar memoria");
         exit(EXIT_FAILURE);
-    }
-
     log_info(logger, "Memoria reservada: %d bytes", tamanio_memoria);
 
-
-/*-----------CONEXION A KERNEL MEMORY---------------*/
+/*----------- CONEXION A KERNEL MEMORY (CLIENTE) ---------------*/
     int fd_kernel_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
 
     if(fd_kernel_memory < 0){
@@ -56,7 +53,7 @@ int main(int argc, char* argv[]) {
     log_info(logger, "## Conectado a Kernel Memory");
 
 
-/*------------SERVIDOR PARA CPUs-----------------*/
+/*------------ CONEXION A CPUs (SERVIDOR) -----------------*/
  int fd_servidor = iniciar_servidor(puerto_escucha);
 
     if(fd_servidor < 0){
@@ -83,7 +80,7 @@ int main(int argc, char* argv[]) {
     }
 
     liberar_memoria();
-}
+}}
 
 int recibir_operacion(int fd){
     int op;
