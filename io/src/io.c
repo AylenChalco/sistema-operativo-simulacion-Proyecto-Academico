@@ -104,7 +104,7 @@ int iniciar_io(char* config_path, char* tipo_str) {
         return -1;
     }
 
-    if (respuesta != MSG_HANDSHAKE_KERNEL_SCHEDULER) {
+    if (respuesta != MSG_OK) {
         log_error(logger, "Handshake invalido con Kernel Scheduler. Esperaba %u y recibi %u", MSG_HANDSHAKE_KERNEL_SCHEDULER, respuesta);
         close(fd_kernel_scheduler);
         fd_kernel_scheduler = -1;

@@ -24,7 +24,7 @@ void* atender_cpu(void* arg){
         case MSG_HANDSHAKE_CPU:
         
             // Respondemos con nuestro código para confirmar identidad
-            t_msg_tipo respuesta = MSG_HANDSHAKE_MEMORY_STICK;
+            t_msg_tipo respuesta = MSG_OK;
 
             // Validamos que nuestro codigo se ha enviado
             if (send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {

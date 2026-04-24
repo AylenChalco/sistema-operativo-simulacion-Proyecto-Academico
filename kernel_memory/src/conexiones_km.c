@@ -14,7 +14,7 @@ void* atender_clientes_km(void* arg) {
     }
 
     // Respondemos con nuestro código para confirmar identidad
-    t_msg_tipo respuesta = MSG_HANDSHAKE_KM;
+    t_msg_tipo respuesta = MSG_OK;
     send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
 
     switch (tipo_mensaje) {

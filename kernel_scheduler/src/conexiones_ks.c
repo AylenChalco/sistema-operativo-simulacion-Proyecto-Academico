@@ -31,7 +31,7 @@ void* atender_conexion(void* arg) {
 
     switch (tipo) {
         case MSG_HANDSHAKE_CPU:{
-            t_msg_tipo respuesta = MSG_HANDSHAKE_KERNEL_SCHEDULER;
+            t_msg_tipo respuesta = MSG_OK;
             if (send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
                 log_warning(logger, "No se pudo responder handshake a CPU - FD: %d", fd_cliente);
                 close(fd_cliente);
@@ -46,7 +46,7 @@ void* atender_conexion(void* arg) {
             break;
         }
         case MSG_HANDSHAKE_IO: {
-            t_msg_tipo respuesta = MSG_HANDSHAKE_KERNEL_SCHEDULER;
+            t_msg_tipo respuesta = MSG_OK;
 
             if (send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
                 log_warning(logger, "No se pudo responder handshake a IO - FD: %d", fd_cliente);

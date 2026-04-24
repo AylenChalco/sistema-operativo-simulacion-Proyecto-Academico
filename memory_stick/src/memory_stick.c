@@ -25,7 +25,7 @@ int main(int argc, char* argv[]) {
     memoria = malloc(tamanio_memoria);
     if(memoria == NULL){
         log_error(logger, "Error al reservar memoria");
-        exit(EXIT_FAILURE);
+        exit(EXIT_FAILURE);}
     log_info(logger, "Memoria reservada: %d bytes", tamanio_memoria);
 
 /*----------- CONEXION A KERNEL MEMORY (CLIENTE) ---------------*/
@@ -80,7 +80,7 @@ int main(int argc, char* argv[]) {
     }
 
     liberar_memoria();
-}}
+}
 
 int recibir_operacion(int fd){
     int op;

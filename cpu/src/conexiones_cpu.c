@@ -1,7 +1,7 @@
 #include "conexiones_cpu.h"
 
 
-static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_modulo, t_msg_tipo respuesta_esperada) {
+static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_modulo) {
 
     //CREA CONEXION
     int conexion = crear_conexion(ip, puerto);
@@ -12,47 +12,39 @@ static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_mo
         return -1;
     }
 
-    t_msg_tipo hs = MSG_HANDSHAKE_CPU;
-    t_msg_tipo respuesta;
+    //t_msg_tipo hs = MSG_HANDSHAKE_CPU;
 
     log_info(logger, "Enviando handshake a %s", nombre_modulo);
     
     //ENVIA HANDSHAKE Y VALIDA ENVIO
     
-    if (send(conexion, &hs, sizeof(t_msg_tipo), 0) <= 0) {
-        log_error(logger, "Error enviando handshake a %s", nombre_modulo);
-        close(conexion);
+    if (enviar_handshake(conexion, MSG_HANDSHAKE_CPU, logger, nombre_modulo) < 0) {
+        //close(conexion);
         return -1;
     }
     
     //EL MODULO RECEPTOR CONFIRMA QUE LE LLEGO EL HANDSHAKE
-    int bytes = recv(conexion, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
+    t_msg_tipo respuesta;
 
-    if (bytes <= 0) {
-        log_error(logger, "Error recibiendo handshake de %s", nombre_modulo);
-        close(conexion);
+    if (recibir_confirmacion(conexion, &respuesta, logger, nombre_modulo) < 0) {
+        //close(fd);
         return -1;
-    }
+    }   
 
-    if (respuesta != respuesta_esperada) {
-        log_error(logger,"Handshake invalido con %s. Esperaba %u y recibi %u", nombre_modulo, respuesta_esperada, respuesta);
-        close(conexion);
-        return -1;
-    }
-
-    log_info(logger, "Handshake exitoso con %s", nombre_modulo);
+    log_info(logger, "Conexion establecida con %s", nombre_modulo);
 
     return conexion;
+
 }
 //KERNEL SCHEDULER
 int conectar_y_handshake_scheduler(char* ip, char* puerto) {
-    return conectar_y_handshake_generico(ip, puerto, "KERNEL SCHEDULER", MSG_HANDSHAKE_KERNEL_SCHEDULER);
+    return conectar_y_handshake_generico(ip, puerto, "KERNEL SCHEDULER");
     }
 //KERNEL MEMORY
 int conectar_y_handshake_memory(char* ip, char* puerto) {
-    return conectar_y_handshake_generico(ip, puerto, "KERNEL MEMORY", MSG_HANDSHAKE_KM);
+    return conectar_y_handshake_generico(ip, puerto, "KERNEL MEMORY");
     }
 //MEMORY STICK
 int conectar_y_handshake_stick(char* ip, char* puerto) {
-    return conectar_y_handshake_generico(ip, puerto, "MEMORY STICK", MSG_HANDSHAKE_MEMORY_STICK);
+    return conectar_y_handshake_generico(ip, puerto, "MEMORY STICK");
     }
