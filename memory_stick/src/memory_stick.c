@@ -41,7 +41,14 @@ int main(int argc, char* argv[]) {
     enviar_handshake(fd_kernel_memory, handshake, logger, "KERNEL MEMORY");
     t_msg_tipo respuesta;
     recibir_confirmacion(fd_kernel_memory, &respuesta, logger, "KERNEL MEMORY");
-
+    
+    //envio tamaño de memoria:
+    uint32_t tam = (uint32_t)tamanio_memoria;
+    if(send(fd_kernel_memory, &tam, sizeof(uint32_t), 0) <= 0){
+        log_error(logger, "No se pudo enviar tamanio de memoria a Kernel Memory");
+        exit(EXIT_FAILURE);
+    }
+    
     log_info(logger, "## Conectado a Kernel Memory");
 
 /*------------ CONEXION A CPUs (SERVIDOR) -----------------*/

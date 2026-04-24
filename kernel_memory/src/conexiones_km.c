@@ -30,11 +30,17 @@ void* atender_clientes_km(void* arg) {
             log_info(logger, "## CPU Conectada - FD: %d", fd_cliente);
             break;
 
-        case MSG_HANDSHAKE_MEMORY_STICK:
+        case MSG_HANDSHAKE_MEMORY_STICK: {
+            uint32_t tam_memoria;
+            if(recv(fd_cliente, &tam_memoria, sizeof(uint32_t), MSG_WAITALL) <= 0){
+                log_error(logger, "No se pudo recibir tamanio de Memory Stick");
+                close(fd_cliente);
+                return NULL;
+            }
             // El Memory Stick informará su tamaño al conectarse 
-            log_info(logger, "## Memory Stick Conectada - FD: %d", fd_cliente);
+            log_info(logger, "## Memory Stick Conectada - FD: %d - Tamanio: %u bytes", fd_cliente,tam_memoria);
             break;
-
+        }
         case MSG_HANDSHAKE_SWAP: {
             uint32_t swap_block_size; //tamaño del bloque
             uint32_t swap_file_size; //tamaño del swap file
