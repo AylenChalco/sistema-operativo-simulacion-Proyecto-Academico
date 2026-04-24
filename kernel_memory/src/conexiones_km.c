@@ -32,7 +32,7 @@ void* atender_clientes_km(void* arg) {
 
         case MSG_HANDSHAKE_MEMORY_STICK:
             // El Memory Stick informará su tamaño al conectarse 
-            log_info(logger, "## Memory Stick Conectada");
+            log_info(logger, "## Memory Stick Conectada - FD: %d", fd_cliente);
             break;
 
         case MSG_HANDSHAKE_SWAP: {
