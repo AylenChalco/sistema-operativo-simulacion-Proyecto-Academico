@@ -1,5 +1,5 @@
 #include "memory_stick.h"
-
+/* ESTA 8000 el anillado*/
 
 int main(int argc, char* argv[]) {
 
@@ -25,38 +25,39 @@ int main(int argc, char* argv[]) {
     memoria = malloc(tamanio_memoria);
     if(memoria == NULL){
         log_error(logger, "Error al reservar memoria");
-        exit(EXIT_FAILURE);
-    }
-
+        exit(EXIT_FAILURE);}
     log_info(logger, "Memoria reservada: %d bytes", tamanio_memoria);
 
-
-/*-----------CONEXION A KERNEL MEMORY---------------*/
+/*----------- CONEXION A KERNEL MEMORY (CLIENTE) ---------------*/
     int fd_kernel_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
 
     if(fd_kernel_memory < 0){
         log_error(logger, "No se pudo conectar a Kernel Memory en %s:%s", ip_kernel_memory,puerto_kernel_memory);
-        exit(EXIT_FAILURE); //podia comentarse para pobar igual el servidor
-    }
-    
-    //Enviando handshake a Kernel Memory
-    t_msg_tipo handshake = MSG_HANDSHAKE_MEMORY_STICK;
-    if (send(fd_kernel_memory, &handshake, sizeof(t_msg_tipo), 0) <= 0) {
-        log_error(logger, "No se pudo enviar la informacion inicial a Kernel Memory");
-        return -1;
+        exit(EXIT_FAILURE);
     }
 
-    //Recibiendo Handshake de Kernel Memory
-    t_msg_tipo respuesta;
-    if (recv(fd_kernel_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
-        log_error(logger, "No se pudo recibir el handshake de Kernel Memory");
+    //handshake con Kernel Memory
+    t_msg_tipo handshake = MSG_HANDSHAKE_MEMORY_STICK;
+    if(enviar_handshake(fd_kernel_memory, handshake, logger, "KERNEL MEMORY") < 0){
+        close(fd_kernel_memory);
         return -1;
+    }
+    t_msg_tipo respuesta;
+    if(recibir_confirmacion(fd_kernel_memory, &respuesta, logger, "KERNEL MEMORY")<0){
+        close(fd_kernel_memory);
+        return -1;
+    }
+    
+    //envio tamaño de memoria:
+    uint32_t tam = (uint32_t)tamanio_memoria;
+    if(send(fd_kernel_memory, &tam, sizeof(uint32_t), 0) <= 0){
+        log_error(logger, "No se pudo enviar tamanio de memoria a Kernel Memory");
+        exit(EXIT_FAILURE);
     }
 
     log_info(logger, "## Conectado a Kernel Memory");
 
-
-/*------------SERVIDOR PARA CPUs-----------------*/
+/*------------ CONEXION A CPUs (SERVIDOR) -----------------*/
  int fd_servidor = iniciar_servidor(puerto_escucha);
 
     if(fd_servidor < 0){
@@ -90,7 +91,6 @@ int recibir_operacion(int fd){
     int bytes = recv(fd, &op, sizeof(int), 0);
 
     if(bytes <= 0){
-        log_error(logger, "CPU desconectada - FD: %d", fd);
         close(fd);
         return -1;
     }

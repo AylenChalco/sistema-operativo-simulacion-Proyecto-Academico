@@ -88,7 +88,7 @@ int iniciar_io(char* config_path, char* tipo_str) {
     }
 
     t_msg_tipo handshake = MSG_HANDSHAKE_IO; //Handshake que espera conexiones_ks.c
-    if (send(fd_kernel_scheduler, &handshake, sizeof(t_msg_tipo), 0) <= 0) {
+    if (enviar_handshake(fd_kernel_scheduler, MSG_HANDSHAKE_IO, logger, "KERNEL SCHEDULER") < 0) {
         log_error(logger, "No se pudo enviar el handshake al Kernel Scheduler");
         close(fd_kernel_scheduler);
         fd_kernel_scheduler = -1;
@@ -97,19 +97,19 @@ int iniciar_io(char* config_path, char* tipo_str) {
 
     //Respuesta de Kernel Scheduler
     t_msg_tipo respuesta;
-    if (recv(fd_kernel_scheduler, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
+    if (recibir_confirmacion(fd_kernel_scheduler, &respuesta, logger, "KERNEL SCHEDULER") < 0) {
         log_error(logger, "No se pudo recibir la respuesta del handshake desde Kernel Scheduler");
         close(fd_kernel_scheduler);
         fd_kernel_scheduler = -1;
         return -1;
     }
-
-    if (respuesta != MSG_HANDSHAKE_KERNEL_SCHEDULER) {
+/*
+    if (respuesta != MSG_OK) {
         log_error(logger, "Handshake invalido con Kernel Scheduler. Esperaba %u y recibi %u", MSG_HANDSHAKE_KERNEL_SCHEDULER, respuesta);
         close(fd_kernel_scheduler);
         fd_kernel_scheduler = -1;
         return -1;
-    }
+    }*/
 
     log_info(logger, "## Conectado a Kernel Scheduler");
     return 0;

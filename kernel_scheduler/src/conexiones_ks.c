@@ -1,11 +1,6 @@
 #include "conexiones_ks.h"
-#include <stdlib.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <commons/log.h>
-#include <commons/collections/list.h>
-#include <pthread.h>
-#include <utils/protocolo.h>
+
+
 
 extern t_log* logger;
 
@@ -24,15 +19,18 @@ void* atender_conexion(void* arg) {
     free(arg);
 
     t_msg_tipo tipo;
-    recv(fd_cliente, &tipo, sizeof(t_msg_tipo), MSG_WAITALL);
+    if (recibir_handshake(fd_cliente, &tipo, logger) < 0) {
+        close(fd_cliente);
+        return NULL;
+    }
 
     int* fd_guardado = malloc(sizeof(int));
     *fd_guardado = fd_cliente;
 
     switch (tipo) {
         case MSG_HANDSHAKE_CPU:{
-            t_msg_tipo respuesta = MSG_HANDSHAKE_KERNEL_SCHEDULER;
-            if (send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
+            t_msg_tipo respuesta = MSG_OK;
+            if (enviar_confirmacion(fd_cliente, MSG_OK, logger) < 0) {
                 log_warning(logger, "No se pudo responder handshake a CPU - FD: %d", fd_cliente);
                 close(fd_cliente);
                 free(fd_guardado);
@@ -46,9 +44,9 @@ void* atender_conexion(void* arg) {
             break;
         }
         case MSG_HANDSHAKE_IO: {
-            t_msg_tipo respuesta = MSG_HANDSHAKE_KERNEL_SCHEDULER;
+            t_msg_tipo respuesta = MSG_OK;
 
-            if (send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
+            if (enviar_confirmacion(fd_cliente, MSG_OK, logger) < 0) {
                 log_warning(logger, "No se pudo responder handshake a IO - FD: %d", fd_cliente);
                 close(fd_cliente);
                 free(fd_guardado);
@@ -63,6 +61,7 @@ void* atender_conexion(void* arg) {
 
         default:
             log_warning(logger, "Conexion desconocida - FD: %d", fd_cliente);
+            enviar_confirmacion(fd_cliente, MSG_RECHAZADO, logger);
             close(fd_cliente);
             free(fd_guardado);
             return NULL;

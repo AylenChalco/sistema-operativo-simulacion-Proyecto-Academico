@@ -13,6 +13,8 @@ typedef enum {
     MSG_HANDSHAKE_MEMORY_STICK,
     MSG_HANDSHAKE_SWAP,
     // faltarian los hs de los otros modulos..
+    MSG_OK,
+    MSG_RECHAZADO,
 } t_msg_codigo;
 
 typedef struct {

@@ -1,13 +1,7 @@
 #ifndef CONEXIONES_KS_H
 #define CONEXIONES_KS_H
 
-#include <commons/collections/list.h>
-
-
-#include <pthread.h>
-
-
-
+#include "gestor_ks.h"
 
 
 extern t_list* cpus_conectadas;

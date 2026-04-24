@@ -6,7 +6,7 @@ t_config* config;
 
 int main(int argc, char* argv[]) {
     if (argc < 2) {
-        fprintf(stderr, "Uso: %s [Archivo Config]\n", argv);
+        fprintf(stderr, "Uso: %s [Archivo Config]\n", *argv);
         return EXIT_FAILURE;
     }
 
@@ -27,7 +27,7 @@ int main(int argc, char* argv[]) {
     // 3. Iniciar Servidor Multihilo
     int fd_servidor = iniciar_servidor(puerto);
     if (fd_servidor < 0) {
-        log_error(logger, "Error al iniciar servidor en puerto %d", puerto);
+        log_error(logger, "Error al iniciar servidor en puerto %s", puerto);
         return EXIT_FAILURE;
     }
     log_info(logger, "## Servidor escuchando en puerto %s", puerto);

@@ -7,37 +7,29 @@ void* atender_cpu(void* arg){
     free(arg);
 
     // ------------------ HANDSHAKE INICIAL --------------
-    t_msg_tipo tipo;
+    t_msg_tipo tipo_mensaje;
 
     // Recibimos el tipo de handshake
-    int bytes = recv(fd_cliente, &tipo, sizeof(t_msg_tipo), 0);
-
-    //validamos respuesta
-    if(bytes <= 0){
-        log_error(logger, "Error al recibir handshake");
+    if (recibir_handshake(fd_cliente, &tipo_mensaje, logger) < 0) {
         close(fd_cliente);
         return NULL;
     }
 
-    //confirmamos que el handshake sea CPU
-    switch (tipo) {
-        case MSG_HANDSHAKE_CPU:
-        
-            // Respondemos con nuestro código para confirmar identidad
-            t_msg_tipo respuesta = MSG_HANDSHAKE_MEMORY_STICK;
+    // Respondemos con nuestro código para confirmar identidad
+    if (enviar_confirmacion(fd_cliente, MSG_OK, logger) < 0) { 
+        close(fd_cliente);
+        return NULL;
+    }
 
-            // Validamos que nuestro codigo se ha enviado
-            if (send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
-                log_error(logger, "Error enviando handshake a CPU - FD: %d", fd_cliente);
-                close(fd_cliente);
-                return NULL;
-            }
-            //lOG obligatorio
+    // Confirmamos que el handshake sea CPU
+    switch (tipo_mensaje) {
+        case MSG_HANDSHAKE_CPU:      
+            //LOG OBLIGATORIO
             log_info(logger, "## CPU conectada - FD: %d", fd_cliente);
             break;
 
         default:
-            log_error(logger, "Conexion invalida - FD: %d", fd_cliente);
+            log_error(logger, "## Conexion invalida - FD: %d", fd_cliente);
             close(fd_cliente);
             return NULL;
     }

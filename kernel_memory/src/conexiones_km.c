@@ -8,14 +8,16 @@ void* atender_clientes_km(void* arg) {
 
     t_msg_tipo tipo_mensaje;
     // Recibimos el tipo de handshake
-    if (recv(fd_cliente, &tipo_mensaje, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
+    if (recibir_handshake(fd_cliente, &tipo_mensaje, logger) < 0) {
         close(fd_cliente);
         return NULL;
     }
 
     // Respondemos con nuestro código para confirmar identidad
-    t_msg_tipo respuesta = MSG_HANDSHAKE_KM;
-    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+    if (enviar_confirmacion(fd_cliente, MSG_OK, logger) < 0) {
+        close(fd_cliente);
+        return NULL;
+    }
 
     switch (tipo_mensaje) {
         case MSG_HANDSHAKE_KERNEL_SCHEDULER:
@@ -25,14 +27,20 @@ void* atender_clientes_km(void* arg) {
 
         case MSG_HANDSHAKE_CPU:
             // LOG OBLIGATORIO 
-            log_info(logger, "## CPU Conectada");
+            log_info(logger, "## CPU Conectada - FD: %d", fd_cliente);
             break;
 
-        case MSG_HANDSHAKE_MEMORY_STICK:
+        case MSG_HANDSHAKE_MEMORY_STICK: {
+            uint32_t tam_memoria;
+            if(recv(fd_cliente, &tam_memoria, sizeof(uint32_t), MSG_WAITALL) <= 0){
+                log_error(logger, "No se pudo recibir tamanio de Memory Stick");
+                close(fd_cliente);
+                return NULL;
+            }
             // El Memory Stick informará su tamaño al conectarse 
-            log_info(logger, "## Memory Stick Conectada");
+            log_info(logger, "## Memory Stick Conectada - FD: %d - Tamanio: %u bytes", fd_cliente,tam_memoria);
             break;
-
+        }
         case MSG_HANDSHAKE_SWAP: {
             uint32_t swap_block_size; //tamaño del bloque
             uint32_t swap_file_size; //tamaño del swap file
