@@ -1,7 +1,5 @@
 // kernel_scheduler/src/planificador.c
 #include "planificador.h"
-#include <stdlib.h>
-#include <commons/log.h>
 
 extern t_log* logger;
 

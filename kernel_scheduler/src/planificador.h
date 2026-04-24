@@ -2,12 +2,7 @@
 #ifndef PLANIFICADOR_H
 #define PLANIFICADOR_H
 
-#include <stdint.h>
-#include <commons/collections/list.h>
-#include <commons/collections/queue.h>
-#include <pthread.h>
-#include <stdbool.h>
-#include <unistd.h>
+#include "gestor_ks.h"
 
 // --- Estado del proceso ---
 typedef enum {

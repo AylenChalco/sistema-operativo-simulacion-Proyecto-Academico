@@ -1,12 +1,5 @@
 #include "conexiones_ks.h"
-#include <stdlib.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <commons/log.h>
-#include <commons/collections/list.h>
-#include <pthread.h>
-#include <utils/protocolo.h>
-#include <utils/sockets.h>
+
 
 
 extern t_log* logger;

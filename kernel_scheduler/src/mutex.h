@@ -1,10 +1,7 @@
 #ifndef MUTEX_H
 #define MUTEX_H
 
-#include <stdint.h>
-#include <commons/collections/list.h>
-#include <commons/collections/queue.h>
-#include <pthread.h>
+#include "gestor_ks.h"
 #include "planificador.h"
 
 typedef struct {

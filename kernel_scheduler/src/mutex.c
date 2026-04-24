@@ -1,7 +1,5 @@
 #include "mutex.h"
-#include <stdlib.h>
-#include <string.h>
-#include <commons/log.h>
+#include "planificador.h"
 
 extern t_log* logger;
 
