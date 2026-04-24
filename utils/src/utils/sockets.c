@@ -1,9 +1,11 @@
 #include "sockets.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <netdb.h>
+#include "protocolo.h"
 
 int crear_conexion(char* ip, char* puerto) {
     struct addrinfo hints, *server_info;
@@ -89,3 +91,47 @@ int aceptar_conexion(int fd_servidor) {
     }
     return fd;
 }
+
+/*------PARA CLIENTE--------*/
+int enviar_handshake(int fd, t_msg_tipo codigo, t_log* logger, char* modulo) {
+    if (send(fd, &codigo, sizeof(t_msg_tipo), 0) <= 0) {
+        log_error(logger, "Error enviando handshake a %s", modulo);
+        return -1;
+    }
+    return 0;
+}
+
+
+int recibir_confirmacion(int fd, t_msg_tipo* respuesta, t_log* logger, char* modulo) {
+    if (recv(fd, respuesta, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
+        log_error(logger, "Error recibiendo confirmacion de %s", modulo);
+        return -1;
+    }
+
+    if (*respuesta != MSG_OK) {
+        log_error(logger, "%s rechazo la conexion", modulo);
+        return -1;
+    }
+    return 0;
+}
+
+/*------PARA SERVIDOR--------*/
+
+int recibir_handshake(int fd, t_msg_tipo* codigo, t_log* logger) {
+    if (recv(fd, codigo, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
+        log_error(logger, "Error recibiendo handshake");
+        return -1;
+    }
+    return 0;
+}
+
+
+int enviar_confirmacion(int fd, t_msg_tipo respuesta, t_log* logger) {
+    if (send(fd, &respuesta, sizeof(t_msg_tipo), 0) <= 0) {
+        log_error(logger, "Error enviando confirmacion");
+        return -1;
+    }
+    return 0;
+}
+
+
