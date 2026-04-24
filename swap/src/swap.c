@@ -50,7 +50,7 @@ int iniciar_swap(char* config_path) {
 
     //Enviando handshake a Kernel Memory
     t_msg_tipo handshake = MSG_HANDSHAKE_SWAP;
-    if (send(fd_kernel_memory, &handshake, sizeof(t_msg_tipo), 0) <= 0) {
+    if (enviar_handshake(fd_kernel_memory, MSG_HANDSHAKE_SWAP, logger, "KERNEL MEMORY") < 0) {
         log_error(logger, "No se pudo enviar la informacion inicial a Kernel Memory");
         return -1;
     }
@@ -58,7 +58,7 @@ int iniciar_swap(char* config_path) {
     //Recibiendo Handshake de Kernel Memory
     t_msg_tipo respuesta;
 
-    if (recv(fd_kernel_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
+    if (recibir_confirmacion(fd_kernel_memory, &respuesta, logger, "KERNEL MEMORY") < 0) {
         log_error(logger, "No se pudo recibir el handshake de Kernel Memory");
         return -1;
     }
