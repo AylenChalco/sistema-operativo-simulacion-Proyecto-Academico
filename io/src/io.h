@@ -1,16 +1,21 @@
 #ifndef IO_H
 #define IO_H
 
-#include <commons/config.h>
-#include <commons/log.h>
+#include "gestor_io.h"
 
-typedef enum {
-    IO_STDIN,
-    IO_STDOUT,
-    IO_SLEEP,
-    IO_INVALID
-} t_io_tipo;
 
+// VARIABLES GLOBALES
+char* log_level_str;
+char* ip_kernel_scheduler;
+char* puerto_kernel_scheduler;
+t_log* logger; 
+t_config* config;
+int fd_kernel_scheduler;
+t_io_tipo io_tipo;
+char* archivo_log = "io.log";
+char* nombre_log ;
+
+// FUNCIONES
 int iniciar_io(char* config_path, char* tipo_str);
 void esperar_peticiones(void);
 void finalizar_io(void);

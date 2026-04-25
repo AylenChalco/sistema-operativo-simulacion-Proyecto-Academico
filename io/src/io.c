@@ -1,20 +1,5 @@
 #include "io.h"
 
-#include <commons/log.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <utils/protocolo.h>
-#include <utils/sockets.h>
-
-static t_log* logger = NULL; 
-static t_config* config = NULL;
-static int fd_kernel_scheduler = -1;
-static t_io_tipo io_tipo = IO_INVALID;
-
-
 t_io_tipo parsear_tipo_io(const char* tipo_str) {
     // convierte el string recibido en su enum correspondiente.
     if (strcmp(tipo_str, "STDIN") == 0) 
@@ -41,14 +26,14 @@ int iniciar_io(char* config_path, char* tipo_str) {
     }
 
     // Lee del config los datos necesarios para conectarse al kernel scheduler.
-    char* log_level_str = config_get_string_value(config, "LOG_LEVEL");
-    char* ip_kernel_scheduler = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
-    char* puerto_kernel_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
+    log_level_str = config_get_string_value(config, "LOG_LEVEL");
+    ip_kernel_scheduler = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
+    puerto_kernel_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
 
 
     // Define nombre y archivo de log según el tipo de IO (provisional)
-    char* archivo_log = "io.log";
-    char* nombre_log = "IO";
+    archivo_log = "io.log";
+    nombre_log = "IO";
     switch (io_tipo) {
     case IO_STDIN:
         archivo_log = "io_stdin.log";
@@ -88,7 +73,7 @@ int iniciar_io(char* config_path, char* tipo_str) {
     }
 
     t_msg_tipo handshake = MSG_HANDSHAKE_IO; //Handshake que espera conexiones_ks.c
-    if (enviar_handshake(fd_kernel_scheduler, MSG_HANDSHAKE_IO, logger, "KERNEL SCHEDULER") < 0) {
+    if (enviar_handshake(fd_kernel_scheduler, handshake, logger, "KERNEL SCHEDULER") < 0) {
         log_error(logger, "No se pudo enviar el handshake al Kernel Scheduler");
         close(fd_kernel_scheduler);
         fd_kernel_scheduler = -1;
