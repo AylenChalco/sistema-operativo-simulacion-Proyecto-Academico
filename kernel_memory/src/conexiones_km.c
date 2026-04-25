@@ -1,6 +1,4 @@
-#include "kernel_memory.h"
 #include "conexiones_km.h"
-#include <unistd.h>
 
 void* atender_clientes_km(void* arg) {
     int fd_cliente = *(int*)arg;

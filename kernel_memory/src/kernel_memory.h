@@ -1,16 +1,12 @@
 #ifndef KERNEL_MEMORY_H
 #define KERNEL_MEMORY_H
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <pthread.h>
-#include <commons/log.h>
-#include <commons/config.h>
-#include <utils/sockets.h>
-#include <utils/protocolo.h>
+#include "gestor_kernel_memory.h"
 
-// Variables globales
-extern t_log* logger;
-extern t_config* config;
+// VARIABLES GLOBALES
+char* puerto;
+char* log_level_str;
+t_log* logger;
+t_config* config;
 
 #endif

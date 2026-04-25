@@ -1,9 +1,6 @@
 #include "kernel_memory.h"
 #include "conexiones_km.h"
 
-t_log* logger;
-t_config* config;
-
 int main(int argc, char* argv[]) {
     if (argc < 2) {
         fprintf(stderr, "Uso: %s [Archivo Config]\n", *argv);
@@ -17,8 +14,8 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    char* puerto = config_get_string_value(config, "PUERTO_ESCUCHA");
-    char* log_level_str = config_get_string_value(config, "LOG_LEVEL");
+    puerto = config_get_string_value(config, "PUERTO_ESCUCHA");
+    log_level_str = config_get_string_value(config, "LOG_LEVEL");
 
     // 2. Inicializar Logger
     logger = log_create("kernel_memory.log", "KERNEL_MEMORY", true, log_level_from_string(log_level_str));
