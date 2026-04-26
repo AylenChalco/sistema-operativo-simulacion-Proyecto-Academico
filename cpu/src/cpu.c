@@ -4,6 +4,11 @@
 
  t_log* logger;
  t_config* config;
+ uint32_t * pid;
+
+int conexion_k_scheduler;
+int conexion_k_memory;
+int conexion_m_stick;
 
 int main(int argc, char* argv[]) {
 
@@ -18,9 +23,9 @@ int main(int argc, char* argv[]) {
     char* ip_stick;
     char* puerto_stick;
 
-    int conexion_k_scheduler =-1;
-    int conexion_k_memory    =-1;
-    int conexion_m_stick     =-1;
+    conexion_k_scheduler =-1;
+    conexion_k_memory    =-1;
+    conexion_m_stick     =-1;
 
 
     /* ---------------- VALIDAR PARAMETROS DE ENTRADA ---------------- */
@@ -63,8 +68,7 @@ int main(int argc, char* argv[]) {
     );
 
     if (conexion_k_scheduler < 0) {
-        liberar_memoria();
-        return EXIT_FAILURE;
+        terminar_programa();
     }
 
     /* ---------------- KERNEL MEMORY ---------------- */
@@ -72,9 +76,7 @@ int main(int argc, char* argv[]) {
     conexion_k_memory = conectar_y_handshake_memory(ip_kernel_memory,puerto_kernel_memory);
 
     if (conexion_k_memory < 0) {
-        cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick);
-        liberar_memoria();
-        return EXIT_FAILURE;
+        terminar_programa();
     }
 
     /* ---------------- MEMORY STICK ---------------- */
@@ -82,15 +84,28 @@ int main(int argc, char* argv[]) {
     conexion_m_stick = conectar_y_handshake_stick(ip_stick,puerto_stick);
 
     if (conexion_m_stick < 0) {
-        cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick);
-        liberar_memoria();
-        return EXIT_FAILURE;
+        terminar_programa();
     }
+
+    sleep(1);
+    
+    //REBIBIR PID DEL KERNEL
+    //No llega a los mensajes
+    recv(conexion_k_scheduler, &pid, sizeof(pid), 0);
+    if(pid < 0){
+        log_error(logger, "Error al recibir PID del SCHEDULER");
+        terminar_programa();
+    }
+
+    log_info(logger, "PID : %ls recibido exitosamente", pid);
+
 
     /* ---------------- ESPERA ---------------- */
     // Para testing continuo:
     while (1) {
         sleep(1);
+
+
     }
     // Para salir Ctrl+C
     
@@ -108,7 +123,15 @@ int main(int argc, char* argv[]) {
 }
 
 
+/* ---------------- TERMINAR PROGRAMA ---------------- */
+//Delega funciones
+void terminar_programa() {
+    cerrar_conexiones();
+    liberar_memoria();
+    exit(EXIT_FAILURE);
+}
 
+//Libera memoria de log y config
 void liberar_memoria(){
 
     log_info(logger, "Liberando Memoria...");
@@ -124,19 +147,20 @@ void liberar_memoria(){
     
 }
 
-void cerrar_conexiones(int c_scheduler, int c_memory, int c_stick){
-    if (c_scheduler != -1) {
-        close(c_scheduler);
+//Cierra conexiones
+void cerrar_conexiones(){
+    if (conexion_k_scheduler != -1) {
+        close(conexion_k_scheduler);
         log_info(logger, "Conexion Kernel Scheduler cerrada");
     }
 
-    if (c_memory != -1) {
-        close(c_memory);
+    if (conexion_k_memory != -1) {
+        close(conexion_k_memory);
         log_info(logger, "Conexion Kernel Memory cerrada");
     }
 
-    if (c_stick != -1) {
-        close(c_stick);
+    if (conexion_m_stick != -1) {
+        close(conexion_m_stick);
         log_info(logger, "Conexion Memory Stick cerrada");
     }
 

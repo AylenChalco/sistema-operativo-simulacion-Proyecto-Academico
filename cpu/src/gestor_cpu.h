@@ -17,4 +17,10 @@
 extern t_log* logger;
 extern t_config* config;
 
+extern int conexion_k_scheduler;
+extern int conexion_k_memory;
+extern int conexion_m_stick;
+
+extern uint32_t * pid;
+
 #endif

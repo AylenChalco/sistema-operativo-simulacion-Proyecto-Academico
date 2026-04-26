@@ -67,8 +67,9 @@ typedef struct{
 
 
 //FUNCIONES
+void terminar_programa();
 void liberar_memoria();
-void cerrar_conexiones(int c_scheduler, int c_memory, int c_stick);
+void cerrar_conexiones();
 
 
 #endif
