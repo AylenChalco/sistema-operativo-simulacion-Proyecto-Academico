@@ -1,6 +1,7 @@
 #include "cpu.h"
 #include "conexiones_cpu.h"
 #include "inicializar_cpu.h"
+#include "envio_id_cpu.h"
 
  t_log* logger;
  t_config* config;
@@ -41,7 +42,7 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "ID inválido\n");
         exit(EXIT_FAILURE);
     }
-    
+
     /* ---------------- ARCHIVOS DE CONFIGURACION ---------------- */
 
     abrir_config(config_path);
@@ -95,6 +96,8 @@ int main(int argc, char* argv[]) {
         terminar_programa();
     }
 
+    enviar_id(id_cpu); //Por ahora solo esta para STICK
+
     sleep(1);
     
     //REBIBIR PID DEL KERNEL
@@ -107,6 +110,7 @@ int main(int argc, char* argv[]) {
 
     log_info(logger, "PID : %ls recibido exitosamente", pid);
 
+    
 
     /* ---------------- ESPERA ---------------- */
     // Para testing continuo:
