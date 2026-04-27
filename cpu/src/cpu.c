@@ -71,14 +71,13 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- KERNEL SCHEDULER ---------------- */
 
-    conexion_k_scheduler = conectar_y_handshake_scheduler(
-        ip_kernel_scheduler,
-        puerto_kernel_scheduler
-    );
+    conexion_k_scheduler = conectar_y_handshake_scheduler(ip_kernel_scheduler,puerto_kernel_scheduler);
 
     if (conexion_k_scheduler < 0) {
         terminar_programa();
     }
+
+    enviar_id(id_cpu, conexion_k_scheduler, "KERNEL SCHEDULER");
 
     /* ---------------- KERNEL MEMORY ---------------- */
 
@@ -88,6 +87,8 @@ int main(int argc, char* argv[]) {
         terminar_programa();
     }
 
+    enviar_id(id_cpu, conexion_k_memory, "KERNEL MEMORY"); 
+
     /* ---------------- MEMORY STICK ---------------- */
 
     conexion_m_stick = conectar_y_handshake_stick(ip_stick,puerto_stick);
@@ -96,19 +97,20 @@ int main(int argc, char* argv[]) {
         terminar_programa();
     }
 
-    enviar_id(id_cpu); //Por ahora solo esta para STICK
+    enviar_id(id_cpu, conexion_m_stick, "MEMORY STICK"); 
 
     sleep(1);
     
     //REBIBIR PID DEL KERNEL
     //No llega a los mensajes
+    /*
     recv(conexion_k_scheduler, &pid, sizeof(pid), 0);
     if(pid < 0){
         log_error(logger, "Error al recibir PID del SCHEDULER");
         terminar_programa();
     }
 
-    log_info(logger, "PID : %ls recibido exitosamente", pid);
+    log_info(logger, "PID : %ls recibido exitosamente", pid);*/
 
     
 
