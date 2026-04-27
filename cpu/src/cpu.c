@@ -13,7 +13,7 @@ int conexion_m_stick;
 int main(int argc, char* argv[]) {
 
     char* config_path = argv[1];
-    char* id = argv[2];
+    char* id_string = argv[2];
 
 	char* ip_kernel_scheduler;
 	char* puerto_kernel_scheduler;
@@ -34,6 +34,14 @@ int main(int argc, char* argv[]) {
       fprintf(stderr, "Uso: %s [Archivo Config] [Identificador]\n", argv[0]);
       exit(EXIT_FAILURE);
 }
+
+    int id_cpu = parsear_id_cpu(id_string);
+
+    if (id_cpu == -1) {
+        fprintf(stderr, "ID inválido\n");
+        exit(EXIT_FAILURE);
+    }
+    
     /* ---------------- ARCHIVOS DE CONFIGURACION ---------------- */
 
     abrir_config(config_path);
@@ -55,7 +63,7 @@ int main(int argc, char* argv[]) {
     printf("Carga de valores exitosa\n");
     /* ---------------- LOGGING ---------------- */
     
-    iniciar_logger_CPU(id, log_level) ;
+    iniciar_logger_CPU(id_string, log_level) ;
 
 
     /* ---------------- CONEXIONES ---------------- */
@@ -120,6 +128,23 @@ int main(int argc, char* argv[]) {
     
     return 0;
 
+}
+
+/*-------------------FUNCIONES AUXILIARES---------------------*/
+
+int parsear_id_cpu(char* str) {
+    char* endptr;
+    long val = strtol(str, &endptr, 10);
+
+    if (*endptr != '\0') {
+        return -1; // no es número puro
+    }
+
+    if (val < 0 || val > INT_MAX) {
+        return -1; // fuera de rango
+    }
+
+    return (int) val;
 }
 
 

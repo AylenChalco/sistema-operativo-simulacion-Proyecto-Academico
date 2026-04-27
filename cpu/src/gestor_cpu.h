@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/sockets.h>

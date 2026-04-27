@@ -28,7 +28,7 @@ void iniciar_logger_CPU(char* id, char* log_level)
     char nombre_log[10];
 
     snprintf(path_archivo_log, sizeof(path_archivo_log), "cpu_%s.log", id);
-    snprintf(nombre_log, sizeof(nombre_log), "CPU_%s", id);
+    snprintf(nombre_log, sizeof(nombre_log), "# CPU %s", id);
 
 	logger = log_create(path_archivo_log, nombre_log, true, log_level_from_string(log_level));
 

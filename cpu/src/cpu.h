@@ -67,6 +67,7 @@ typedef struct{
 
 
 //FUNCIONES
+int parsear_id_cpu(char* str);
 void terminar_programa();
 void liberar_memoria();
 void cerrar_conexiones();
