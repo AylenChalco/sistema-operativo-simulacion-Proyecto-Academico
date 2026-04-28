@@ -128,8 +128,7 @@ int main(int argc, char* argv[]) {
 
     log_info(logger, "El programa funciono correctamente, ha llegado a su FIN");
 
-    cerrar_conexiones(conexion_k_scheduler, conexion_k_memory, conexion_m_stick);
-    liberar_memoria();
+    terminar_programa();
 
     
     return 0;

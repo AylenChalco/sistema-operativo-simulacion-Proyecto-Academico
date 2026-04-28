@@ -24,8 +24,12 @@ void* atender_clientes_km(void* arg) {
             break;
 
         case MSG_HANDSHAKE_CPU:
-            // LOG OBLIGATORIO 
-            log_info(logger, "## CPU Conectada - FD: %d", fd_cliente);
+            // LOG OBLIGATORIO
+            //AGREGO ID de CPU AL LOGGER- ID_CPU y FD no son lo mismo
+            uint32_t id_cpu;
+            recv(fd_cliente, &id_cpu, sizeof(uint32_t), MSG_WAITALL);
+
+            log_info(logger, "## CPU %d Conectada - FD: %d",id_cpu, fd_cliente);
             break;
 
         case MSG_HANDSHAKE_MEMORY_STICK: {

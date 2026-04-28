@@ -40,7 +40,12 @@ void* atender_conexion(void* arg) {
             pthread_mutex_lock(&mutex_cpus);
             list_add(cpus_conectadas, fd_guardado);
             pthread_mutex_unlock(&mutex_cpus);
-            log_info(logger, "## CPU Conectada - FD: %d", fd_cliente);
+
+            //AGREGO ID de CPU AL LOGGER- ID_CPU y FD no son lo mismo
+            uint32_t id_cpu;
+            recv(fd_cliente, &id_cpu, sizeof(uint32_t), MSG_WAITALL);
+
+            log_info(logger, "## CPU %d Conectada - FD: %d",id_cpu, fd_cliente);
             break;
         }
         case MSG_HANDSHAKE_IO: {
