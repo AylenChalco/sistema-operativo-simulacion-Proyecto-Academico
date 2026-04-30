@@ -21,11 +21,16 @@ void* atender_cpu(void* arg){
         return NULL;
     }
 
+    //Recibimos el id del cpu
+    uint32_t id_cpu;
+    recv(fd_cliente, &id_cpu, sizeof(uint32_t), MSG_WAITALL);
+
     // Confirmamos que el handshake sea CPU
     switch (tipo_mensaje) {
-        case MSG_HANDSHAKE_CPU:      
+        case MSG_HANDSHAKE_CPU:
+             
             //LOG OBLIGATORIO
-            log_info(logger, "## CPU conectada - FD: %d", fd_cliente);
+            log_info(logger, "## CPU %d conectada - FD: %d", id_cpu, fd_cliente);
             break;
 
         default:
@@ -42,7 +47,7 @@ void* atender_cpu(void* arg){
         int op = recibir_operacion(fd_cliente);
 
         if(op == -1){
-            log_error(logger, "CPU desconectada - FD: %d", fd_cliente);
+            log_error(logger, "CPU %d desconectada - FD: %d",id_cpu, fd_cliente);
             close(fd_cliente);
             log_info(logger, "Esperando operacion...");
             return NULL;
