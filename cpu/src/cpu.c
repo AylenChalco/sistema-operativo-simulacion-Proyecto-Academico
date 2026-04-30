@@ -2,6 +2,7 @@
 #include "conexiones_cpu.h"
 #include "inicializar_cpu.h"
 #include "envio_id_cpu.h"
+#include "ciclo_cpu.h"
 
  t_log* logger;
  t_config* config;
@@ -116,11 +117,7 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- ESPERA ---------------- */
     // Para testing continuo:
-    while (1) {
-        sleep(1);
-
-
-    }
+    ejecutar_ciclo_cpu();
     // Para salir Ctrl+C
     
 
@@ -195,4 +192,3 @@ void cerrar_conexiones(){
     }
 
 } 
-
