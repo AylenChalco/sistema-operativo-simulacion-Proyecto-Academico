@@ -58,7 +58,13 @@ void esperar_cpus(int fd_servidor){
         *fd_ptr = fd_cliente;
 
         pthread_t hilo;
-        pthread_create(&hilo, NULL, atender_cpu, fd_ptr);
+        if(pthread_create(&hilo, NULL, atender_cpu, fd_ptr) != 0){
+            log_error(logger, "Error al crear hilo");
+            close(fd_cliente);
+            free(fd_ptr);
+
+            continue;
+        }
         pthread_detach(hilo);
     }
 }
@@ -127,7 +133,6 @@ void* atender_cpu(void* arg){
         if(op == -1){
             log_error(logger, "CPU %d desconectada - FD: %d",id_cpu, fd_cliente);
             close(fd_cliente);
-            log_info(logger, "Esperando operacion...");
             return NULL;
         }
 

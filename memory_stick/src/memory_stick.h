@@ -19,4 +19,7 @@ int tamanio_memoria;
 //funciones
 void inicializar_memoria();
 void liberar_memoria();
+void liberar_recursos();
+void cleanup();
+
 #endif

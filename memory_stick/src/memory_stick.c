@@ -3,36 +3,29 @@
 
 int main(int argc, char* argv[]) {
 
-    /* ---------------- VALIDO LOS PARAMETROS ---------------- */
+    /*---------------- INICIALIZO MEMORY STICK ----------------*/
+    inicializar_memory_stick(argc,argv);
 
-    if(argc < 3){
-      fprintf(stderr, "ERROR: Faltan parametros. Terminando programa...\n");
-      exit(EXIT_FAILURE);
-      }
-
-    config_path = argv[1];//parametros de .bin
-    tamanio_memoria = atoi(argv[2]);
-
-    /*---------------- INICIALIZO MEMORY STICK ------------*/
-    inicializar_memory_stick();
-
-    /*----------------RESERVO MEMORIA------------*/
+    /*---------------- RESERVO MEMORIA ----------------*/
     inicializar_memoria();
 
-    /*----------- CONEXION A KERNEL MEMORY (CLIENTE) ---------------*/
+    /*---------------- CONEXION A KERNEL MEMORY (CLIENTE) ----------------*/
     int fd_kernel = conectar_kernel_memory();
     if (fd_kernel < 0){
+        cleanup();
         exit(EXIT_FAILURE);
     }
-    /*------------ CONEXION A CPUs (SERVIDOR) -----------------*/
+    /*---------------- CONEXION A CPUs (SERVIDOR) ----------------*/
     int fd_servidor = iniciar_servidor_cpu();
     if (fd_servidor < 0){
+        cleanup();
         exit(EXIT_FAILURE);
     }
-    /*-----------LOOP PRINCIPAL---------*/
+    /*---------------- LOOP PRINCIPAL ----------------*/
     esperar_cpus(fd_servidor);
 
-    liberar_memoria();
+
+    cleanup();
 }
 
 void inicializar_memoria() {
@@ -40,6 +33,7 @@ void inicializar_memoria() {
 
     if(memoria == NULL){
         log_error(logger, "Error al reservar memoria");
+        cleanup();
         exit(EXIT_FAILURE);
     }
 
@@ -51,6 +45,9 @@ void liberar_memoria(){
         free(memoria);
         memoria = NULL;
     }
+}
+
+void liberar_recursos(){
     if(config){
         config_destroy(config);
         config = NULL;
@@ -60,3 +57,9 @@ void liberar_memoria(){
         logger = NULL;
     }
 }
+
+void cleanup(){
+    liberar_memoria();
+    liberar_recursos();
+}
+

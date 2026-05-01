@@ -1,6 +1,15 @@
 #include "inicializar_memory_stick.h"
 
-void inicializar_memory_stick(){
+void inicializar_memory_stick(int argc, char* argv[]){
+    /* ---------------- VALIDO LOS PARAMETROS ---------------- */
+    if(argc < 3){
+      fprintf(stderr, "ERROR: Faltan parametros. Terminando programa...\n");
+      exit(EXIT_FAILURE);
+      }
+    //parametros de .bin
+    config_path = argv[1];
+    tamanio_memoria = atoi(argv[2]);
+
     inicializar_config();
     inicializar_logger();
     log_info(logger, "## Memory Stick iniciando...");

@@ -3,7 +3,7 @@
 
 #include "gestor_memory_stick.h"
 
-void inicializar_memory_stick();
+void inicializar_memory_stick(int argc, char* argv[]);
 void inicializar_logger();
 void inicializar_config();
 

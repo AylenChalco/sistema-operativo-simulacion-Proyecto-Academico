@@ -26,9 +26,4 @@ extern char* config_path;
 extern void* memoria;
 extern int tamanio_memoria;
 
-typedef enum { //-------agregar en protocolo.h, pendiente
-    LEER = 1,
-    ESCRIBIR = 2
-} op_code;
-
 #endif
