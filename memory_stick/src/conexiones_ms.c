@@ -63,6 +63,18 @@ void esperar_cpus(int fd_servidor){
     }
 }
 
+int recibir_operacion(int fd){
+    int op;
+    int bytes = recv(fd, &op, sizeof(int), MSG_WAITALL);
+
+    if(bytes <= 0){
+        close(fd);
+        return -1;
+    }
+
+    return op;
+}
+
 void* atender_cpu(void* arg){
 
     int fd_cliente = *(int*)arg;

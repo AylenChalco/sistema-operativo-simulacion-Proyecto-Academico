@@ -86,4 +86,9 @@ typedef struct{
 
 //CREAR ESTRUCTURA PARA T_contexto
 
+typedef enum { //estructura para operaciones de memory_stick - cpu
+    LEER = 1,
+    ESCRIBIR = 2
+} op_ms_code;
+
 #endif

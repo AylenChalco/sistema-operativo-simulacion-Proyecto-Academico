@@ -46,21 +46,17 @@ void inicializar_memoria() {
     log_info(logger, "Memoria reservada: %d bytes", tamanio_memoria);
 }
 
-int recibir_operacion(int fd){
-    int op;
-    int bytes = recv(fd, &op, sizeof(int), 0);
-
-    if(bytes <= 0){
-        close(fd);
-        return -1;
-    }
-
-    return op;
-}
-
 void liberar_memoria(){
-
-    if(memoria) free(memoria);
-    if(config) config_destroy(config);
-    if(logger) log_destroy(logger);
+    if(memoria){
+        free(memoria);
+        memoria = NULL;
+    }
+    if(config){
+        config_destroy(config);
+        config = NULL;
+    }
+    if(logger){
+        log_destroy(logger);
+        logger = NULL;
+    }
 }
