@@ -3,7 +3,8 @@
 void inicializar_memory_stick(){
     inicializar_config();
     inicializar_logger();
-
+    log_info(logger, "## Memory Stick iniciando...");
+    log_info(logger, "## Tamanio de memoria: %d bytes", tamanio_memoria);
 }
 void inicializar_logger(){
     logger = log_create("memory_stick.log", "MEMORY_STICK", true, log_level_from_string(log_level_str));
@@ -13,8 +14,7 @@ void inicializar_logger(){
             exit(EXIT_FAILURE);
         }
     }
-
-
+    
 void inicializar_config(){
     config = config_create(config_path);
 

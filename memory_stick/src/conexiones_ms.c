@@ -1,5 +1,67 @@
 #include "conexiones_ms.h"
 
+int conectar_kernel_memory(){
+
+    int fd_kernel_memory = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
+
+    if(fd_kernel_memory < 0){
+        log_error(logger, "No se pudo conectar a Kernel Memory en %s:%s", ip_kernel_memory,puerto_kernel_memory);
+        return -1;
+    }
+
+    //handshake con Kernel Memory
+    t_msg_tipo handshake = MSG_HANDSHAKE_MEMORY_STICK;
+    if(enviar_handshake(fd_kernel_memory, handshake, logger, "KERNEL MEMORY") < 0){
+        close(fd_kernel_memory);
+        return -1;
+    }
+    t_msg_tipo respuesta;
+    if(recibir_confirmacion(fd_kernel_memory, &respuesta, logger, "KERNEL MEMORY")<0){
+        close(fd_kernel_memory);
+        return -1;
+    }
+    
+    //envio tamaño de memoria:
+    uint32_t tam = (uint32_t)tamanio_memoria;
+    if(send(fd_kernel_memory, &tam, sizeof(uint32_t), 0) <= 0){
+        log_error(logger, "No se pudo enviar tamanio de memoria a Kernel Memory");
+        close(fd_kernel_memory);
+        return -1;
+    }
+
+    log_info(logger, "## Conectado a Kernel Memory");
+    return fd_kernel_memory;
+}
+
+int iniciar_servidor_cpu(){
+    int fd_servidor = iniciar_servidor(puerto_escucha);
+
+    if(fd_servidor < 0){
+        log_error(logger, "Error al iniciar servidor en puerto %s",puerto_escucha);
+        return -1;
+    }
+
+    log_info(logger, "Servidor escuchando en puerto %s", puerto_escucha);
+
+    return fd_servidor;
+}
+
+void esperar_cpus(int fd_servidor){
+    while(1){
+        int fd_cliente = aceptar_conexion(fd_servidor);
+
+        if (fd_cliente < 0) {
+        log_error(logger, "Error al aceptar conexión");
+        continue;
+    }
+        int* fd_ptr = malloc(sizeof(int));
+        *fd_ptr = fd_cliente;
+
+        pthread_t hilo;
+        pthread_create(&hilo, NULL, atender_cpu, fd_ptr);
+        pthread_detach(hilo);
+    }
+}
 
 void* atender_cpu(void* arg){
 
@@ -23,7 +85,11 @@ void* atender_cpu(void* arg){
 
     //Recibimos el id del cpu
     uint32_t id_cpu;
-    recv(fd_cliente, &id_cpu, sizeof(uint32_t), MSG_WAITALL);
+    if(recv(fd_cliente, &id_cpu, sizeof(uint32_t), MSG_WAITALL) <= 0){
+        log_error(logger, "Error recibiendo ID CPU");
+        close(fd_cliente);
+        return NULL;
+    }
 
     // Confirmamos que el handshake sea CPU
     switch (tipo_mensaje) {
