@@ -33,6 +33,44 @@ int conectar_kernel_memory(){
     return fd_kernel_memory;
 }
 
+void* escuchar_kernel(void* arg){
+    int fd_kernel = *(int*)arg;
+    free(arg);
+
+    t_msg_tipo tipo;
+
+    while(1){
+        ssize_t bytes = recv(fd_kernel, &tipo, sizeof(t_msg_tipo), MSG_WAITALL);
+
+        if(bytes == 0){
+            log_warning(logger, "Kernel Memory cerro la conexion");
+            exit(EXIT_FAILURE); 
+        }
+
+        if(bytes < 0){
+            log_error(logger, "Error en conexion con Kernel Memory");
+            exit(EXIT_FAILURE);
+        }
+    }
+
+    return NULL;
+    }
+
+void iniciar_escucha_kernel(int fd_kernel){
+    pthread_t hilo;
+
+    int* fd_ptr = malloc(sizeof(int));
+    *fd_ptr = fd_kernel;
+
+    if(pthread_create(&hilo, NULL, escuchar_kernel, fd_ptr) != 0){
+        log_error(logger, "Error al crear hilo de monitoreo de kernel");
+        free(fd_ptr);
+        return;
+    }
+
+    pthread_detach(hilo);
+}
+
 int iniciar_servidor_cpu(){
     int fd_servidor = iniciar_servidor(puerto_escucha);
 

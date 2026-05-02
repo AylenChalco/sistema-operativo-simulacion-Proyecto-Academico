@@ -15,6 +15,9 @@ int main(int argc, char* argv[]) {
         cleanup();
         exit(EXIT_FAILURE);
     }
+
+    iniciar_escucha_kernel(fd_kernel);
+
     /*---------------- CONEXION A CPUs (SERVIDOR) ----------------*/
     int fd_servidor = iniciar_servidor_cpu();
     if (fd_servidor < 0){
