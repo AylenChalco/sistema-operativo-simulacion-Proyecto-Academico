@@ -2,6 +2,7 @@
 #define PROTOCOLO_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
 typedef uint32_t t_msg_tipo;
 
