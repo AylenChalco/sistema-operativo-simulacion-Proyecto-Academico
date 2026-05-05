@@ -25,5 +25,12 @@ int conectar_a_kernel_scheduler(void){
         return -1;
     }
 
+    if (send(fd_kernel_scheduler, &io_tipo, sizeof(t_io_tipo), 0) <= 0) {
+        log_error(logger, "No se pudo enviar el tipo de IO al Kernel Scheduler");
+        close(fd_kernel_scheduler);
+        fd_kernel_scheduler = -1;
+        return -1;
+    }
+
     return 0;
 }

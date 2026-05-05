@@ -57,13 +57,34 @@ void* atender_conexion(void* arg) {
                 free(fd_guardado);
                 return NULL;
             }
-        }
+
+            t_io_tipo tipo_io;
+
+            if (recv(fd_cliente, &tipo_io, sizeof(t_io_tipo), MSG_WAITALL) <= 0) {
+                log_warning(logger, "No se pudo recibir el tipo de IO - FD: %d", fd_cliente);
+                close(fd_cliente);
+                free(fd_guardado);
+                return NULL;
+            }
+
+            if (tipo_io == IO_INVALID) {
+                log_warning(logger, "Tipo de IO invalido - FD: %d", fd_cliente);
+                close(fd_cliente);
+                free(fd_guardado);
+                return NULL;
+            }
+
+            t_io_conectada* io_conectada = malloc(sizeof(t_io_conectada));
+            io_conectada->fd = fd_cliente;
+            io_conectada->tipo = tipo_io;
+
+            free(fd_guardado);
             pthread_mutex_lock(&mutex_ios);
             list_add(ios_conectadas, fd_guardado);
             pthread_mutex_unlock(&mutex_ios);
             log_info(logger, "## IO Conectada - FD: %d", fd_cliente);
             break;
-
+        }
         default:
             log_warning(logger, "Conexion desconocida - FD: %d", fd_cliente);
             enviar_confirmacion(fd_cliente, MSG_RECHAZADO, logger);
@@ -71,7 +92,6 @@ void* atender_conexion(void* arg) {
             free(fd_guardado);
             return NULL;
     }
-
     return NULL;
 }
 

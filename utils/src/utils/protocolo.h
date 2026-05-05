@@ -7,17 +7,33 @@
 typedef uint32_t t_msg_tipo;
 
 typedef enum {
+    // Handshakes
     MSG_HANDSHAKE_CPU,
     MSG_HANDSHAKE_IO,
     MSG_HANDSHAKE_KM,
     MSG_HANDSHAKE_KERNEL_SCHEDULER,
     MSG_HANDSHAKE_MEMORY_STICK,
     MSG_HANDSHAKE_SWAP,
-    // faltarian los hs de los otros modulos..
+
+    // Respuestas generales
     MSG_OK,
     MSG_RECHAZADO,
+
+    // Pedidos de Kernel Scheduler a IO
+    MSG_IO_SLEEP,
+    MSG_IO_STDIN,
+    MSG_IO_STDOUT,
+
+    // Notificacion de fin de IO
+    MSG_IO_FIN
 } t_msg_codigo;
 
+typedef enum {
+    IO_STDIN,
+    IO_STDOUT,
+    IO_SLEEP,
+    IO_INVALID
+} t_io_tipo;
 typedef struct {
     t_msg_tipo tipo;
     int        payload_size;

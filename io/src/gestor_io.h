@@ -18,12 +18,6 @@ extern char* log_level_str;
 extern char* ip_kernel_scheduler;
 extern char* puerto_kernel_scheduler;
 
-typedef enum {
-    IO_STDIN,
-    IO_STDOUT,
-    IO_SLEEP,
-    IO_INVALID
-} t_io_tipo;
 
 // variales globales
 extern t_log* logger; 
