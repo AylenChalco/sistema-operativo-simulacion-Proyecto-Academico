@@ -30,6 +30,14 @@ void* atender_clientes_km(void* arg) {
             recv(fd_cliente, &id_cpu, sizeof(uint32_t), MSG_WAITALL);
 
             log_info(logger, "## CPU %d Conectada - FD: %d",id_cpu, fd_cliente);
+
+            t_msg_tipo tipo;
+            while (recv(fd_cliente, &tipo, sizeof(t_msg_tipo), MSG_WAITALL) > 0)
+            {
+                t_msg_tipo ok = MSG_OK;
+                send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
+            }
+            
             break;
 
         case MSG_HANDSHAKE_MEMORY_STICK: {

@@ -14,6 +14,9 @@ typedef enum {
     MSG_HANDSHAKE_MEMORY_STICK,
     MSG_HANDSHAKE_SWAP,
     // faltarian los hs de los otros modulos..
+    // KENEL MEMORY se necesitaran
+    //MSG_LEER_MEMORIA,
+    //MSG_ESCRIBIR_MEMORIA,
     MSG_OK,
     MSG_RECHAZADO,
 } t_msg_codigo;
