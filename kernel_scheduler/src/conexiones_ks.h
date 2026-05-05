@@ -10,6 +10,7 @@ typedef struct {
 
 extern t_list* cpus_conectadas;
 extern t_list* ios_conectadas;
+extern pthread_mutex_t mutex_ios;
 
 void  conexiones_init();
 void* atender_conexion(void* arg);
