@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <commons/collections/list.h>
 
 typedef uint32_t t_msg_tipo;
 
@@ -57,22 +58,21 @@ typedef enum{
 } t_registro_handler;
 
 typedef struct {
-    uint8_t AX;
-    uint8_t BX;
-    uint8_t CX;
-    uint8_t DX;
+    uint8_t REG_AX;
+    uint8_t REG_BX;
+    uint8_t REG_CX;
+    uint8_t REG_DX;
 
-    uint32_t EAX;
-    uint32_t EBX;
-    uint32_t ECX;
-    uint32_t EDX;
+    uint32_t REG_EAX;
+    uint32_t REG_EBX;
+    uint32_t REG_ECX;
+    uint32_t REG_EDX;
 
-    uint32_t SI;
-    uint32_t DI;
+    uint32_t REG_SI;
+    uint32_t REG_DI;
 
-    uint32_t PC;
-    uint32_t BASE;
-    uint32_t LIMITE;
+    uint32_t REG_PC;
+
 } t_registros_cpu;
 
 typedef enum {
@@ -89,11 +89,17 @@ typedef enum {
 typedef struct {
     t_opcode opcode;
 
-    t_registros_cpu reg1;
-    t_registros_cpu reg2;
+    t_registro_handler reg1;
+    t_registro_handler reg2;
 
     uint32_t valor;   // inmediato (SET, JNZ)
 } t_instruccion;
+
+typedef struct {
+    uint32_t id;
+    uint32_t base;
+    uint32_t limite;
+} t_segmento;
 
 typedef struct{
         uint32_t base;
@@ -102,6 +108,11 @@ typedef struct{
     } t_direccion_fisica;
 
 //CREAR ESTRUCTURA PARA T_contexto
+typedef struct {
+    uint32_t pid;
+    t_registros_cpu registros;
+    t_list* tabla_segmentos;
+} t_contexto_ejecucion;
 
 typedef enum { //estructura para operaciones de memory_stick - cpu
     LEER = 1,
