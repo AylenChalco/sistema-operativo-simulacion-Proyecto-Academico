@@ -18,12 +18,23 @@ void* atender_clientes_km(void* arg) {
     }
 
     switch (tipo_mensaje) {
-        case MSG_HANDSHAKE_KERNEL_SCHEDULER:
+        case MSG_HANDSHAKE_KERNEL_SCHEDULER:{
             // LOG OBLIGATORIO 
             log_info(logger, "## Kernel Scheduler Conectado - FD del socket: %d", fd_cliente);
+           
+            t_msg_tipo tipo;
+            // ME QUEDO ESCUCHANDO AL KS
+            while (recv(fd_cliente, &tipo,sizeof(t_msg_tipo), MSG_WAITALL) > 0) {
+            // LE RESPONDO A KS CUANTA MEMORIA TENGO LIBRE
+                if (tipo == MSG_CONSULTAR_MEMORIA_LIBRE) {
+                        uint32_t memoria_libre = 999999; // POR AHORA PARA EL CHECK 2 ES UN NUMERO FIJO
+                        send(fd_cliente, &memoria_libre, sizeof(uint32_t), 0);
+                }
+            }
             break;
-
-        case MSG_HANDSHAKE_CPU:
+        }    
+        
+        case MSG_HANDSHAKE_CPU:{
             // LOG OBLIGATORIO
             //AGREGO ID de CPU AL LOGGER- ID_CPU y FD no son lo mismo
             uint32_t id_cpu;
@@ -39,6 +50,7 @@ void* atender_clientes_km(void* arg) {
             }
             
             break;
+        }
 
         case MSG_HANDSHAKE_MEMORY_STICK: {
             uint32_t tam_memoria;
@@ -51,6 +63,7 @@ void* atender_clientes_km(void* arg) {
             log_info(logger, "## Memory Stick Conectada - FD: %d - Tamanio: %u bytes", fd_cliente,tam_memoria);
             break;
         }
+        
         case MSG_HANDSHAKE_SWAP: {
             uint32_t swap_block_size; //tamaño del bloque
             uint32_t swap_file_size; //tamaño del swap file
