@@ -102,16 +102,38 @@ int main(int argc, char* argv[]) {
 
     sleep(1);
     
-    //REBIBIR PID DEL KERNEL
-    //No llega a los mensajes
-    /*
-    recv(conexion_k_scheduler, &pid, sizeof(pid), 0);
-    if(pid < 0){
-        log_error(logger, "Error al recibir PID del SCHEDULER");
+    /* ---------------- ---------------- */
+    
+    ssize_t bytes;
+    
+    
+    //Recibo PID del Scheduler
+    bytes = recv(conexion_k_scheduler, &pid, sizeof(pid), 0);
+    if(bytes < 0){
+        log_error(logger, "No se recibio PID del SCHEDULER");
+    }
+    else{
+        log_info(logger, "PID : %ls recibido exitosamente", pid);
+    }
+
+    //ENVIO CONTEXTO_EJECUCION a MEMORY (Mientras solo envio un mensaje)
+    t_msg_tipo tipo = MSG_OK;
+    send(conexion_k_memory, &tipo, sizeof(t_msg_tipo), 0);
+
+    //Recibo confirmacion o rechazo
+    t_msg_tipo respuesta;
+    bytes = recv(conexion_k_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
+
+    if (bytes <= 0) {
+        log_error(logger, "Error o desconexion al recibir respuesta de Kernel Memory");
         terminar_programa();
     }
 
-    log_info(logger, "PID : %ls recibido exitosamente", pid);*/
+    if (respuesta != MSG_OK) {
+        log_warning(logger, "El Kernel Memory rechazo la escritura/lectura: %s", respuesta);
+    } else {
+        log_info(logger, "Kernel Memory respondió OK a la la escritura/lectura");
+    }
 
     
 
