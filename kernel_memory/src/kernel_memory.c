@@ -1,5 +1,6 @@
 #include "kernel_memory.h"
 #include "conexiones_km.h"
+#include "instrucciones_km.h"
 
 int main(int argc, char* argv[]) {
     if (argc < 2) {
@@ -29,7 +30,10 @@ int main(int argc, char* argv[]) {
     }
     log_info(logger, "## Servidor escuchando en puerto %s", puerto);
 
-    // 4. Loop de conexiones concurrentes
+    // 4. Iniciar lista vacia de procesos
+    km_init();
+
+    // 5. Loop de conexiones concurrentes
     while (1) {
         int fd_cliente = aceptar_conexion(fd_servidor);
         if (fd_cliente < 0) continue;

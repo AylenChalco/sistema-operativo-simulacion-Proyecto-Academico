@@ -29,6 +29,8 @@ typedef enum {
 
     // Pedido de memoria libre del KS al KM
     MSG_CONSULTAR_MEMORIA_LIBRE,
+    MSG_FETCH_INSTRUCCION,
+    MSG_CREAR_PROCESO,    
 } t_msg_codigo;
 
 typedef enum {

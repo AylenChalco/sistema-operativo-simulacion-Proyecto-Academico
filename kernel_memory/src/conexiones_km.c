@@ -1,4 +1,6 @@
 #include "conexiones_km.h"
+#include "instrucciones_km.h"
+
 
 void* atender_clientes_km(void* arg) {
     int fd_cliente = *(int*)arg;
@@ -29,6 +31,22 @@ void* atender_clientes_km(void* arg) {
                 if (tipo == MSG_CONSULTAR_MEMORIA_LIBRE) {
                         uint32_t memoria_libre = 999999; // POR AHORA PARA EL CHECK 2 ES UN NUMERO FIJO
                         send(fd_cliente, &memoria_libre, sizeof(uint32_t), 0);
+                }  else if (tipo == MSG_CREAR_PROCESO) {
+                    // Recibir PID
+                    uint32_t pid;
+                    recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+                    // Recibir path
+                    uint32_t largo;
+                    recv(fd_cliente, &largo, sizeof(uint32_t), MSG_WAITALL);
+                    char* path = malloc(largo);
+                    recv(fd_cliente, path, largo, MSG_WAITALL);
+
+                    km_crear_proceso(pid, path);
+                    free(path);
+
+                    // Confirmar al Scheduler
+                    t_msg_tipo ok = MSG_OK;
+                    send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
                 }
             }
             break;
@@ -45,10 +63,29 @@ void* atender_clientes_km(void* arg) {
             t_msg_tipo tipo;
             while (recv(fd_cliente, &tipo, sizeof(t_msg_tipo), MSG_WAITALL) > 0)
             {
-                t_msg_tipo ok = MSG_OK;
-                send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
+                if (tipo == MSG_FETCH_INSTRUCCION) {
+                    // Recibir PID y PC
+                    uint32_t pid, pc;
+                    recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+                    recv(fd_cliente, &pc,  sizeof(uint32_t), MSG_WAITALL);
+
+                    // Esperar INSTRUCTION_DELAY
+                    int delay = config_get_int_value(config, "INSTRUCTION_DELAY");
+                    usleep(delay * 1000);
+
+                    // Buscar y enviar instrucción
+                    char* instruccion = km_get_instruccion(pid, pc);
+                    if (instruccion) {
+                        uint32_t largo = strlen(instruccion) + 1;
+                        send(fd_cliente, &largo, sizeof(uint32_t), 0);
+                        send(fd_cliente, instruccion, largo, 0);
+                    } else {
+                        t_msg_tipo ok = MSG_OK;
+                        send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
+                    }   
+                }         
             }
-            
+
             break;
         }
 
