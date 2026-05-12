@@ -26,7 +26,12 @@ typedef enum {
     MSG_IO_STDOUT,
 
     // Notificacion de fin de IO
-    MSG_IO_FIN
+    MSG_IO_FIN,
+
+    // Pedido de memoria libre del KS al KM
+    MSG_CONSULTAR_MEMORIA_LIBRE,
+    MSG_FETCH_INSTRUCCION,
+    MSG_CREAR_PROCESO,    
 } t_msg_codigo;
 
 typedef enum {

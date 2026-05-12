@@ -1,6 +1,7 @@
 #ifndef GESTOR_KERNEL_MEMORY_H
 #define GESTOR_KERNEL_MEMORY_H
 
+#include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
