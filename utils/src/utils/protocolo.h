@@ -47,8 +47,6 @@ typedef struct {
 
 
 typedef enum{
-    BASE,
-    LIMITE,
     PC,
     AX,
     BX,
@@ -81,6 +79,7 @@ typedef struct {
 } t_registros_cpu;
 
 typedef enum {
+    //INSTRU. de CPU
     NOOP,
     SET,
     MOV_IN,
@@ -88,7 +87,19 @@ typedef enum {
     SUM,
     SUB,
     JNZ,
-    COPY_MEM
+    COPY_MEM,
+
+    //SYSCALLS (Resueltas por Kernel)
+    MUTEX_CREATE,
+    MUTEX_LOCK,
+    MUTEX_UNLOCK,
+    MEM_ALLOC,
+    MEM_FREE,
+    SLEEP,
+    STDOUT,
+    STDIN,
+    INIT_PROC,
+    EXIT,
 } t_opcode;
 
 typedef struct {
@@ -112,7 +123,7 @@ typedef struct{
         bool segmentation_fault;
     } t_direccion_fisica;
 
-//CREAR ESTRUCTURA PARA T_contexto
+//Solo hay una declaracion de contexto-ejecucion. Cada ves que haya una instru. de CPU, se modificara esta variable
 typedef struct {
     uint32_t pid;
     t_registros_cpu registros;

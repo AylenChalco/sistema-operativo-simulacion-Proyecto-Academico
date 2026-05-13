@@ -48,3 +48,22 @@ int conectar_y_handshake_memory(char* ip, char* puerto) {
 int conectar_y_handshake_stick(char* ip, char* puerto) {
     return conectar_y_handshake_generico(ip, puerto, "MEMORY STICK");
     }
+
+//Cierra conexiones
+void cerrar_conexiones(){
+    if (conexion_k_scheduler != -1) {
+        close(conexion_k_scheduler);
+        log_info(logger, "Conexion Kernel Scheduler cerrada");
+    }
+
+    if (conexion_k_memory != -1) {
+        close(conexion_k_memory);
+        log_info(logger, "Conexion Kernel Memory cerrada");
+    }
+
+    if (conexion_m_stick != -1) {
+        close(conexion_m_stick);
+        log_info(logger, "Conexion Memory Stick cerrada");
+    }
+
+} 

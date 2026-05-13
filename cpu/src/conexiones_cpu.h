@@ -6,5 +6,6 @@
 int conectar_y_handshake_scheduler(char* ip, char* puerto);
 int conectar_y_handshake_memory(char* ip, char* puerto);
 int conectar_y_handshake_stick(char* ip, char* puerto);
+void cerrar_conexiones();
 
 #endif

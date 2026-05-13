@@ -1,8 +1,7 @@
 #include "cpu.h"
 #include "conexiones_cpu.h"
 #include "inicializar_cpu.h"
-#include "envio_id_cpu.h"
-#include "ciclo_cpu.h"
+#include "comunicaciones_cpu.h"
 
  t_log* logger;
  t_config* config;
@@ -37,12 +36,7 @@ int main(int argc, char* argv[]) {
       exit(EXIT_FAILURE);
 }
 
-    int id_cpu = parsear_id_cpu(id_string);
-
-    if (id_cpu == -1) {
-        fprintf(stderr, "ID inválido\n");
-        exit(EXIT_FAILURE);
-    }
+    int id_cpu = validar_id_cpu(id_string);
 
     /* ---------------- ARCHIVOS DE CONFIGURACION ---------------- */
 
@@ -130,22 +124,32 @@ int main(int argc, char* argv[]) {
     }
 
     if (respuesta != MSG_OK) {
-        log_warning(logger, "El Kernel Memory rechazo la escritura/lectura: %s", respuesta);
+        log_warning(logger, "El Kernel Memory rechazo la escritura/lectura: %d", respuesta);
     } else {
         log_info(logger, "Kernel Memory respondió OK a la la escritura/lectura");
     }
 
     
 
-    /* ---------------- ESPERA ---------------- */
-    // Para testing continuo:
-    ejecutar_ciclo_cpu();
-    // Para salir Ctrl+C
-    
+    /* ---------------- INICIAR CICLO INSTRUCCION ---------------- */
 
-    /* ---------------- LIBERAR MEMORIA ---------------- */
+    t_contexto_ejecucion contexto_ejecucion;
+    char * linea;
+    t_instruccion instru_aux;
 
-    log_info(logger, "El programa funciono correctamente, ha llegado a su FIN");
+    while (1) {
+
+        t_msg_tipo tipo_mensaje;
+
+        ssize_t bytes_recibidos = recv(conexion_k_scheduler, &tipo_mensaje, sizeof(tipo_mensaje), MSG_WAITALL);
+
+        if (bytes_recibidos == 0) {
+            log_warning(logger, "Kernel Scheduler desconectado");
+            break;
+        }
+
+        //ejecutar_mas_procesos
+    }
 
     terminar_programa();
 
@@ -154,63 +158,9 @@ int main(int argc, char* argv[]) {
 
 }
 
-/*-------------------FUNCIONES AUXILIARES---------------------*/
 
-int parsear_id_cpu(char* str) {
-    char* endptr;
-    long val = strtol(str, &endptr, 10);
-
-    if (*endptr != '\0') {
-        return -1; // no es número puro
-    }
-
-    if (val < 0 || val > INT_MAX) {
-        return -1; // fuera de rango
-    }
-
-    return (int) val;
-}
-
-
-/* ---------------- TERMINAR PROGRAMA ---------------- */
-//Delega funciones
 void terminar_programa() {
     cerrar_conexiones();
     liberar_memoria();
     exit(EXIT_FAILURE);
 }
-
-//Libera memoria de log y config
-void liberar_memoria(){
-
-    log_info(logger, "Liberando Memoria...");
-
-    if(logger!= NULL){
-        log_destroy(logger);
-    }
-
-    if(config!= NULL){
-        config_destroy(config);
-    }
-    
-    
-}
-
-//Cierra conexiones
-void cerrar_conexiones(){
-    if (conexion_k_scheduler != -1) {
-        close(conexion_k_scheduler);
-        log_info(logger, "Conexion Kernel Scheduler cerrada");
-    }
-
-    if (conexion_k_memory != -1) {
-        close(conexion_k_memory);
-        log_info(logger, "Conexion Kernel Memory cerrada");
-    }
-
-    if (conexion_m_stick != -1) {
-        close(conexion_m_stick);
-        log_info(logger, "Conexion Memory Stick cerrada");
-    }
-
-} 
