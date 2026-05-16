@@ -108,7 +108,8 @@ typedef struct {
     t_registro_handler reg1;
     t_registro_handler reg2;
 
-    uint32_t valor;   // inmediato (SET, JNZ)
+    uint32_t valor1;// inmediato (SET, JNZ)
+    uint32_t valor2;  
 } t_instruccion;
 
 typedef struct {

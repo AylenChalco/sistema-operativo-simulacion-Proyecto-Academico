@@ -12,6 +12,10 @@
 #include <utils/protocolo.h> 
 #include <unistd.h>
 #include <sys/socket.h>
+#include <commons/string.h>
+#include <ctype.h>
+#include <stdbool.h>
+#include <string.h>
 
 //ACA ESTAN LAS VARIABLES GLOBALES DE MODULO CPU
 

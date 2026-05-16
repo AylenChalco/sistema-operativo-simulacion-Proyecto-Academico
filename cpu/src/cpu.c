@@ -2,6 +2,7 @@
 #include "conexiones_cpu.h"
 #include "inicializar_cpu.h"
 #include "comunicaciones_cpu.h"
+#include "decode_cpu.h"
 
  t_log* logger;
  t_config* config;
@@ -96,8 +97,9 @@ int main(int argc, char* argv[]) {
 
     sleep(1);
     
-    /* ---------------- ---------------- */
+    /* ---------------- PREPARAR CONTEXTO DE EJECUCION (Falta)---------------- */
     
+    /*
     ssize_t bytes;
     
     
@@ -129,13 +131,27 @@ int main(int argc, char* argv[]) {
         log_info(logger, "Kernel Memory respondió OK a la la escritura/lectura");
     }
 
-    
+    */
 
     /* ---------------- INICIAR CICLO INSTRUCCION ---------------- */
 
     t_contexto_ejecucion contexto_ejecucion;
-    char * linea;
+    char * linea = malloc(20);
+    strcpy(linea, "SUM AX BX");
     t_instruccion instru_aux;
+
+    instru_aux = decode(linea);
+    
+    log_info(logger,
+    "Opcode: %d | Reg1: %d | Reg2: %d | Valor1: %u | Valor2: %u",
+    instru_aux.opcode,
+    instru_aux.reg1,
+    instru_aux.reg2,
+    instru_aux.valor1,
+    instru_aux.valor2
+);
+
+    terminar_programa();
 
     while (1) {
 
@@ -164,3 +180,4 @@ void terminar_programa() {
     liberar_memoria();
     exit(EXIT_FAILURE);
 }
+
