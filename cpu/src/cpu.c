@@ -135,23 +135,39 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- INICIAR CICLO INSTRUCCION ---------------- */
 
-    t_contexto_ejecucion contexto_ejecucion;
-    char * linea = malloc(20);
-    strcpy(linea, "SUM AX BX");
+
+    /* ---------------- FETCH ---------------- */
+
+    /* ---------------- DECODE ---------------- */
+    
+    //Mientras falta Fetch: Inicializo variables para testear. 
+    //t_contexto_ejecucion contexto_ejecucion;
+
+    char* linea = strdup("SET AX 1");
     t_instruccion instru_aux;
 
     instru_aux = decode(linea);
     
+    log_info(logger, "Aclaracion: Hay op_code y registros que se pueden ver como numeros, si son del 1 al 20 es normal" );
     log_info(logger,
-    "Opcode: %d | Reg1: %d | Reg2: %d | Valor1: %u | Valor2: %u",
-    instru_aux.opcode,
-    instru_aux.reg1,
-    instru_aux.reg2,
+    "\n"
+    "----- INSTRUCCION DECODEADA -----\n"
+    "Opcode : %s\n"
+    "Reg1   : %s\n"
+    "Reg2   : %s\n"
+    "Valor1 : %u\n"
+    "Valor2 : %u\n"
+    "--------------------------------",
+    opcode_to_string(instru_aux.opcode),
+    registro_to_string(instru_aux.reg1),
+    registro_to_string(instru_aux.reg2),
     instru_aux.valor1,
     instru_aux.valor2
 );
+    free(linea); //Libero memoria
 
-    terminar_programa();
+    /* ---------------- EXECUTE ---------------- */
+
 
     while (1) {
 
@@ -179,5 +195,32 @@ void terminar_programa() {
     cerrar_conexiones();
     liberar_memoria();
     exit(EXIT_FAILURE);
+}
+
+//funciones auxiliares por mientras: 
+char* opcode_to_string(t_opcode opcode) {
+
+    switch(opcode) {
+
+        case NOOP: return "NOOP";
+        case SET: return "SET";
+        case SUM: return "SUM";
+        case SUB: return "SUB";
+
+        default: return "DESCONOCIDO";
+    }
+}
+
+//funciones auxiliares por mientras: 
+char* registro_to_string(t_registro_handler reg) {
+
+    switch(reg) {
+
+        case AX: return "AX";
+        case BX: return "BX";
+        case CX: return "CX";
+
+        default: return "NULL";
+    }
 }
 
