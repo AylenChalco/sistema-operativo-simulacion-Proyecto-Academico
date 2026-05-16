@@ -15,7 +15,7 @@ int main(int argc, char* argv[]) {
         cleanup();
         exit(EXIT_FAILURE);
     }
-
+    /*---------------- MONITOREA SI KERNEL MEMORY ESTÁ CONECTADO ----------------*/
     iniciar_escucha_kernel(fd_kernel);
 
     /*---------------- CONEXION A CPUs (SERVIDOR) ----------------*/
