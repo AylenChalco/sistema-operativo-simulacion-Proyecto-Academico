@@ -80,6 +80,11 @@ typedef struct {
 
 } t_registros_cpu;
 
+typedef struct { //para trabajar con registros segun su tamanio uint8 o unit32
+    void* registro;
+    int tamanio;
+} t_registro;
+
 typedef enum {
     NOOP,
     SET,

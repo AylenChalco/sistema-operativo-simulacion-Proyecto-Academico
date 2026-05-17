@@ -33,8 +33,17 @@ void ejecutar_ciclo_cpu() {
                 for(int i = 0; i < cantidad_segmentos; i++) {
 
                     t_segmento* segmento = malloc(sizeof(t_segmento));
+                    if(segmento == NULL) {
+                        log_error(logger, "Error reservando memoria");
+                        break;
+                    }
+                    ssize_t bytes = recv(conexion_k_scheduler, segmento, sizeof(t_segmento), MSG_WAITALL);
 
-                    recv(conexion_k_scheduler, segmento, sizeof(t_segmento), MSG_WAITALL);
+                    if(bytes <= 0) {
+                        free(segmento);
+                        log_error(logger,"Error recibiendo segmento");
+                        break;
+                    }
 
                     list_add(contexto.tabla_segmentos, segmento);
                 }
@@ -64,7 +73,7 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
     bool ejecutando = true; //false en decode
 
     while(ejecutando) {
-
+        //FETCH
         char* instruccion = fetch(contexto);
 
         if(instruccion == NULL) {
@@ -73,14 +82,23 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
             continue;*/
             break;
         }
+        //DECODE
+        t_instruccion instruccion_decodeada; // = decode(instruccion);
 
-        //printf("FETCH: %s\n", instruccion);
+        /*solo ejemplo de instruccion:*/
+        instruccion_decodeada.opcode = SET;
+        instruccion_decodeada.reg1 = AX;
+        instruccion_decodeada.valor = 5;
+        /*fin de ejemplo de instruccion, cuando este decode, solo dejar funcion decode*/
 
-        // decode()
-        // execute()
+        //EXECUTE
+        bool incrementar_pc = execute(&instruccion_decodeada,contexto);
+
         // check_interrupt()
 
-        contexto->registros.REG_PC++;
+        if(incrementar_pc) {
+            contexto->registros.REG_PC++;
+        }
         free(instruccion);
     }
 }
@@ -106,7 +124,12 @@ char* fetch(t_contexto_ejecucion* contexto) {
         return NULL;
     }
 
-    char* instruccion = malloc(tamanio_instruccion+1);
+    char* instruccion = malloc(tamanio_instruccion + 1);
+
+    if(instruccion == NULL) {
+        log_error(logger, "Error reservando memoria");
+        return NULL;
+    }
 
     bytes_recibidos = recv(conexion_k_memory, instruccion, tamanio_instruccion, MSG_WAITALL);
 
@@ -121,4 +144,170 @@ char* fetch(t_contexto_ejecucion* contexto) {
     log_info(logger,"PID: %d - FETCH - PC: %d",contexto->pid,contexto->registros.REG_PC);
 
     return instruccion;
+}
+
+bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
+
+    switch(instruccion->opcode) {
+        case NOOP:
+            log_info(logger, "Ejecutando NOOP"); //no hace nada
+            return true;
+
+        case SET:
+            ejecutar_set(instruccion,contexto);
+            return true;
+
+        case SUM:
+            ejecutar_sum(instruccion,contexto);
+            return true;
+
+        case SUB:
+            ejecutar_sub(instruccion,contexto);
+            return true;
+
+        case JNZ:
+            return ejecutar_jnz(instruccion,contexto);
+
+        default:
+            log_warning(logger,"Instruccion desconocida");
+            return true;
+    }
+}
+
+t_registro obtener_registro(t_contexto_ejecucion* contexto, t_registro_handler reg) {
+
+    t_registro reg_aux;
+
+    switch(reg) {
+        case AX:
+            reg_aux.registro = &(contexto->registros.REG_AX);
+            reg_aux.tamanio = sizeof(uint8_t);
+            break;
+
+        case BX:
+            reg_aux.registro = &(contexto->registros.REG_BX);
+            reg_aux.tamanio = sizeof(uint8_t);
+            break;
+
+        case CX:
+            reg_aux.registro = &(contexto->registros.REG_CX);
+            reg_aux.tamanio = sizeof(uint8_t);
+            break;
+
+        case DX:
+            reg_aux.registro = &(contexto->registros.REG_DX);
+            reg_aux.tamanio = sizeof(uint8_t);
+            break;
+
+        case EAX:
+            reg_aux.registro = &(contexto->registros.REG_EAX);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case EBX:
+            reg_aux.registro = &(contexto->registros.REG_EBX);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case ECX:
+            reg_aux.registro = &(contexto->registros.REG_ECX);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case EDX:
+            reg_aux.registro = &(contexto->registros.REG_EDX);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case SI:
+            reg_aux.registro = &(contexto->registros.REG_SI);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case DI:
+            reg_aux.registro = &(contexto->registros.REG_DI);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case PC:
+            reg_aux.registro = &(contexto->registros.REG_PC);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        default:
+            reg_aux.registro = NULL;
+            reg_aux.tamanio = 0;
+            break;
+    }
+
+    return reg_aux;
+}
+
+uint32_t leer_registro(t_contexto_ejecucion* contexto, t_registro_handler reg) {
+
+    t_registro registro = obtener_registro(contexto, reg);
+
+    if(registro.registro == NULL) {
+        return 0;
+    }
+
+    if(registro.tamanio == sizeof(uint8_t)) {
+        return *((uint8_t*) registro.registro);
+    }
+
+    return *((uint32_t*) registro.registro);
+}
+
+void escribir_registro(t_contexto_ejecucion* contexto, t_registro_handler reg, uint32_t valor) {
+
+    t_registro registro = obtener_registro(contexto, reg);
+
+    if(registro.registro == NULL) {
+        return;
+    }
+
+    if(registro.tamanio == sizeof(uint8_t)) {
+        *((uint8_t*) registro.registro) = (uint8_t) valor;
+    }
+    else {
+        *((uint32_t*) registro.registro) = valor;
+    }
+}
+
+void ejecutar_set(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+    escribir_registro(contexto,instruccion->reg1,instruccion->valor);
+    log_info(logger,"SET realizado");
+}
+
+void ejecutar_sum(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t valor_destino = leer_registro(contexto,instruccion->reg1);
+    uint32_t valor_origen = leer_registro(contexto,instruccion->reg2);
+
+    escribir_registro(contexto,instruccion->reg1,valor_destino + valor_origen);
+
+    log_info(logger,"SUM realizado");
+}
+
+void ejecutar_sub(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t valor_destino = leer_registro(contexto,instruccion->reg1);
+    uint32_t valor_origen = leer_registro(contexto,instruccion->reg2);
+
+    escribir_registro(contexto,instruccion->reg1,valor_destino - valor_origen);
+
+    log_info(logger,"SUB realizado");
+}
+
+bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t valor_registro = leer_registro(contexto,instruccion->reg1);
+
+    if(valor_registro != 0) {
+        contexto->registros.REG_PC = instruccion->valor;
+        log_info(logger,"JNZ realizado");
+        return false;
+    }
+
+    return true;
 }
