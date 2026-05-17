@@ -31,7 +31,12 @@ typedef enum {
     // Pedido de memoria libre del KS al KM
     MSG_CONSULTAR_MEMORIA_LIBRE,
     MSG_FETCH_INSTRUCCION,
-    MSG_CREAR_PROCESO,    
+    MSG_CREAR_PROCESO,   
+
+    // CPU <-> KM MEMORIA
+    MSG_MOV_IN,
+    MSG_MOV_OUT,
+    MSG_COPY_MEM 
 } t_msg_codigo;
 
 typedef enum {
@@ -102,7 +107,7 @@ typedef struct {
     t_registro_handler reg1;
     t_registro_handler reg2;
 
-    uint32_t valor;   // inmediato (SET, JNZ)
+    uint32_t valor;   // inmediato (SET, JNZ) ---- agregar valor2?
 } t_instruccion;
 
 typedef struct {

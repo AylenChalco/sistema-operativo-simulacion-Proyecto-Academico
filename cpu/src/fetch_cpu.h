@@ -25,5 +25,9 @@ void ejecutar_sum(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 void ejecutar_sub(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 
+void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
+void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
+void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
+
 
 #endif

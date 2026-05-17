@@ -94,7 +94,7 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         //EXECUTE
         bool incrementar_pc = execute(&instruccion_decodeada,contexto);
 
-        // check_interrupt()
+        // check_interrupt() -- falta implementar
 
         if(incrementar_pc) {
             contexto->registros.REG_PC++;
@@ -109,9 +109,7 @@ char* fetch(t_contexto_ejecucion* contexto) {
 
     //pide instruccion a K memory del pid .... en el pc ...
     send(conexion_k_memory,&tipo,sizeof(tipo),0);
-
     send(conexion_k_memory,&(contexto->pid),sizeof(uint32_t),0);
-
     send(conexion_k_memory,&(contexto->registros.REG_PC),sizeof(uint32_t),0);
 
     int tamanio_instruccion;
@@ -168,12 +166,25 @@ bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
         case JNZ:
             return ejecutar_jnz(instruccion,contexto);
 
+        case MOV_IN:    //al implementar MMU van a cambiar movin movout y copymem, 
+            ejecutar_mov_in(instruccion, contexto);
+            return true;
+
+        case MOV_OUT:
+            ejecutar_mov_out(instruccion, contexto);
+            return true;
+
+        case COPY_MEM:
+            ejecutar_copy_mem(instruccion, contexto);
+            return true;
+
         default:
             log_warning(logger,"Instruccion desconocida");
             return true;
     }
 }
-
+// Obtiene un registro de la CPU segun el enum recibido y devuelve
+// un puntero al registro real junto con el tamaño del mismo (8 o 32 bits).
 t_registro obtener_registro(t_contexto_ejecucion* contexto, t_registro_handler reg) {
 
     t_registro reg_aux;
@@ -242,7 +253,7 @@ t_registro obtener_registro(t_contexto_ejecucion* contexto, t_registro_handler r
 
     return reg_aux;
 }
-
+// Lee el valor de un registro de la CPU, manejando automaticamente si el registro es uint8_t o uint32_t.
 uint32_t leer_registro(t_contexto_ejecucion* contexto, t_registro_handler reg) {
 
     t_registro registro = obtener_registro(contexto, reg);
@@ -257,7 +268,7 @@ uint32_t leer_registro(t_contexto_ejecucion* contexto, t_registro_handler reg) {
 
     return *((uint32_t*) registro.registro);
 }
-
+// Escribe un valor en un registro de la CPU, manejando automaticamente si el registro es uint8_t o uint32_t.
 void escribir_registro(t_contexto_ejecucion* contexto, t_registro_handler reg, uint32_t valor) {
 
     t_registro registro = obtener_registro(contexto, reg);
@@ -310,4 +321,56 @@ bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
     }
 
     return true;
+}
+
+void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t direccion_logica = leer_registro(contexto, SI);
+    t_msg_tipo tipo = MSG_MOV_IN;
+
+    // avisa a Kernel Memory que se hará una lectura de memoria
+    send(conexion_k_memory, &tipo, sizeof(tipo), 0);
+    // envía la dirección lógica desde donde leer
+    send(conexion_k_memory, &direccion_logica, sizeof(uint32_t), 0);
+
+    uint32_t valor;
+    // recibe el valor leído desde memoria
+    recv(conexion_k_memory, &valor, sizeof(uint32_t), MSG_WAITALL);
+    escribir_registro(contexto, instruccion->reg1, valor);
+
+    log_info(logger, "MOV_IN realizado");
+}
+
+void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t direccion_logica = leer_registro(contexto, DI);
+    uint32_t valor = leer_registro(contexto, instruccion->reg1);
+    t_msg_tipo tipo = MSG_MOV_OUT;
+    // avisa a Kernel Memory que se hará una escritura de memoria
+    send(conexion_k_memory, &tipo, sizeof(tipo), 0);
+    // envía la dirección lógica donde escribir
+    send(conexion_k_memory, &direccion_logica, sizeof(uint32_t), 0);
+    // envía el valor que debe guardarse en memoria
+    send(conexion_k_memory, &valor, sizeof(uint32_t), 0);
+
+    log_info(logger, "MOV_OUT realizado");
+}
+
+void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t direccion_origen = leer_registro(contexto, SI);
+    uint32_t direccion_destino = leer_registro(contexto, DI);
+    uint32_t tamanio = leer_registro(contexto, instruccion->reg1);
+
+    t_msg_tipo tipo = MSG_COPY_MEM;
+    // avisa a Kernel Memory que se hará una copia de memoria
+    send(conexion_k_memory, &tipo, sizeof(tipo), 0);
+    // envía la dirección lógica origen
+    send(conexion_k_memory, &direccion_origen, sizeof(uint32_t), 0);
+    // envía la dirección lógica destino
+    send(conexion_k_memory, &direccion_destino, sizeof(uint32_t), 0);
+    // envía la cantidad de bytes a copiar
+    send(conexion_k_memory, &tamanio, sizeof(uint32_t), 0);
+
+    log_info(logger, "COPY_MEM realizado");
 }
