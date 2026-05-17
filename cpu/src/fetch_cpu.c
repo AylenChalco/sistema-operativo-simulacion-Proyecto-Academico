@@ -178,11 +178,24 @@ bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
             ejecutar_copy_mem(instruccion, contexto);
             return true;
 
+        case SLEEP:
+        case STDIN:
+        case STDOUT:
+        case MEM_ALLOC:
+        case MEM_FREE:
+        case MUTEX_CREATE:
+        case MUTEX_LOCK:
+        case MUTEX_UNLOCK:
+        case INIT_PROC:
+        case EXIT:
+            return ejecutar_syscall(instruccion, contexto);
+
         default:
             log_warning(logger,"Instruccion desconocida");
             return true;
     }
 }
+
 // Obtiene un registro de la CPU segun el enum recibido y devuelve
 // un puntero al registro real junto con el tamaño del mismo (8 o 32 bits).
 t_registro obtener_registro(t_contexto_ejecucion* contexto, t_registro_handler reg) {
@@ -373,4 +386,59 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
     send(conexion_k_memory, &tamanio, sizeof(uint32_t), 0);
 
     log_info(logger, "COPY_MEM realizado");
+}
+
+bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    t_msg_tipo tipo;
+
+    switch(instruccion->opcode) {
+
+        case SLEEP:
+            tipo = MSG_IO_SLEEP;
+            break;
+
+        case STDIN:
+            tipo = MSG_IO_STDIN;
+            break;
+
+        case STDOUT:
+            tipo = MSG_IO_STDOUT;
+            break;
+
+        case MEM_ALLOC:
+            tipo = MSG_MEM_ALLOC;
+            break;
+
+        case MEM_FREE:
+            tipo = MSG_MEM_FREE;
+            break;
+
+        case MUTEX_CREATE:
+        case MUTEX_LOCK:
+        case MUTEX_UNLOCK:
+        case INIT_PROC:
+        case EXIT:
+            tipo = MSG_SYSCALL_KERNEL;
+            break;
+
+        default:
+            log_error(logger, "Syscall desconocida");
+            return true;
+    }
+
+    //se pausa la cpu
+    send(conexion_k_scheduler, &tipo, sizeof(tipo), 0);
+
+    if(tipo == MSG_SYSCALL_KERNEL) {
+        send(conexion_k_scheduler,&(instruccion->opcode),sizeof(t_opcode),0);
+    }
+
+    // enviar contexto actualizado -- aun no enviamos tabla de segmentos
+    send(conexion_k_scheduler,&(contexto->pid),sizeof(uint32_t),0);
+    send(conexion_k_scheduler,&(contexto->registros),sizeof(t_registros_cpu),0);
+
+    log_info(logger, "Syscall enviada al Kernel Scheduler");
+
+    return false; 
 }

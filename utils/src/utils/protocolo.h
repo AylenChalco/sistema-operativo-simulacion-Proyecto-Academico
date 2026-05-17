@@ -36,7 +36,24 @@ typedef enum {
     // CPU <-> KM MEMORIA
     MSG_MOV_IN,
     MSG_MOV_OUT,
-    MSG_COPY_MEM 
+    MSG_COPY_MEM,
+
+    // CPU <-> KS 
+    MSG_MEM_ALLOC,
+    MSG_MEM_FREE,
+
+    // Syscalls generales CPU <-> KS 
+    MSG_MUTEX_CREATE,
+    MSG_MUTEX_LOCK,
+    MSG_MUTEX_UNLOCK,
+    MSG_INIT_PROC,
+    MSG_EXIT,
+
+    MSG_SYSCALL_KERNEL,
+
+    // Interrupciones
+    MSG_INTERRUPCION,
+    MSG_SEG_FAULT
 } t_msg_codigo;
 
 typedef enum {
@@ -98,7 +115,19 @@ typedef enum {
     SUM,
     SUB,
     JNZ,
-    COPY_MEM
+    COPY_MEM,
+
+    // SYSCALLS
+    MUTEX_CREATE,
+    MUTEX_LOCK,
+    MUTEX_UNLOCK,
+    MEM_ALLOC,
+    MEM_FREE,
+    SLEEP,
+    STDOUT,
+    STDIN,
+    INIT_PROC,
+    EXIT
 } t_opcode;
 
 typedef struct {
