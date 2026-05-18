@@ -3,6 +3,7 @@
 #include "inicializar_cpu.h"
 #include "comunicaciones_cpu.h"
 #include "decode_cpu.h"
+#include "fetch_cpu.h"
 
  t_log* logger;
  t_config* config;
@@ -135,10 +136,6 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- INICIAR CICLO INSTRUCCION ---------------- */
 
-
-    /* ---------------- FETCH ---------------- */
-
-    /* ---------------- DECODE ---------------- */
     
     //Mientras falta Fetch: Inicializo variables para testear. 
     //t_contexto_ejecucion contexto_ejecucion;
@@ -169,19 +166,15 @@ int main(int argc, char* argv[]) {
     /* ---------------- EXECUTE ---------------- */
 
 
-    while (1) {
+    /* ---------------- ESPERA ---------------- */
+    // Para testing continuo:
+    ejecutar_ciclo_cpu();
+    // Para salir Ctrl+C
+    
 
-        t_msg_tipo tipo_mensaje;
+    /* ---------------- LIBERAR MEMORIA ---------------- */
 
-        ssize_t bytes_recibidos = recv(conexion_k_scheduler, &tipo_mensaje, sizeof(tipo_mensaje), MSG_WAITALL);
-
-        if (bytes_recibidos == 0) {
-            log_warning(logger, "Kernel Scheduler desconectado");
-            break;
-        }
-
-        //ejecutar_mas_procesos
-    }
+    log_info(logger, "El programa funciono correctamente, ha llegado a su FIN");
 
     terminar_programa();
 

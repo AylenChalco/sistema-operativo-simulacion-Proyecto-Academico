@@ -31,7 +31,29 @@ typedef enum {
     // Pedido de memoria libre del KS al KM
     MSG_CONSULTAR_MEMORIA_LIBRE,
     MSG_FETCH_INSTRUCCION,
-    MSG_CREAR_PROCESO,    
+    MSG_CREAR_PROCESO,   
+
+    // CPU <-> KM MEMORIA
+    MSG_MOV_IN,
+    MSG_MOV_OUT,
+    MSG_COPY_MEM,
+
+    // CPU <-> KS 
+    MSG_MEM_ALLOC,
+    MSG_MEM_FREE,
+
+    // Syscalls generales CPU <-> KS 
+    MSG_MUTEX_CREATE,
+    MSG_MUTEX_LOCK,
+    MSG_MUTEX_UNLOCK,
+    MSG_INIT_PROC,
+    MSG_EXIT,
+
+    MSG_SYSCALL_KERNEL,
+
+    // Interrupciones
+    MSG_INTERRUPCION,
+    MSG_SEG_FAULT
 } t_msg_codigo;
 
 typedef enum {
@@ -78,6 +100,11 @@ typedef struct {
 
 } t_registros_cpu;
 
+typedef struct { //para trabajar con registros segun su tamanio uint8 o unit32
+    void* registro;
+    int tamanio;
+} t_registro;
+
 typedef enum {
     //INSTRU. de CPU
     NOOP,
@@ -88,6 +115,7 @@ typedef enum {
     SUB,
     JNZ,
     COPY_MEM,
+
 
     //SYSCALLS (Resueltas por Kernel)
     MUTEX_CREATE,
@@ -107,9 +135,9 @@ typedef struct {
 
     t_registro_handler reg1;
     t_registro_handler reg2;
-
     uint32_t valor1;// inmediato (SET, JNZ)
     uint32_t valor2;  
+
 } t_instruccion;
 
 typedef struct {

@@ -1,0 +1,444 @@
+#include "fetch_cpu.h"
+
+void ejecutar_ciclo_cpu() {
+    while (1) {
+
+        //Variables necesarias
+        //
+        t_msg_tipo tipo_mensaje;
+
+        ssize_t bytes_recibidos = recv(conexion_k_scheduler, &tipo_mensaje, sizeof(tipo_mensaje), MSG_WAITALL);
+
+        if (bytes_recibidos == 0) {
+            log_warning(logger, "Kernel Scheduler desconectado");
+            break;
+        }
+        switch(tipo_mensaje) {
+
+            case MSG_OK:
+
+                t_contexto_ejecucion contexto;
+
+                //recibe contexto de k scheduler 
+                recv(conexion_k_scheduler, &(contexto.pid), sizeof(uint32_t), MSG_WAITALL);
+
+                recv(conexion_k_scheduler, &(contexto.registros), sizeof(t_registros_cpu), MSG_WAITALL);
+
+                int cantidad_segmentos;
+
+                recv(conexion_k_scheduler, &cantidad_segmentos, sizeof(int), MSG_WAITALL);
+
+                contexto.tabla_segmentos = list_create();
+
+                for(int i = 0; i < cantidad_segmentos; i++) {
+
+                    t_segmento* segmento = malloc(sizeof(t_segmento));
+                    if(segmento == NULL) {
+                        log_error(logger, "Error reservando memoria");
+                        break;
+                    }
+                    ssize_t bytes = recv(conexion_k_scheduler, segmento, sizeof(t_segmento), MSG_WAITALL);
+
+                    if(bytes <= 0) {
+                        free(segmento);
+                        log_error(logger,"Error recibiendo segmento");
+                        break;
+                    }
+
+                    list_add(contexto.tabla_segmentos, segmento);
+                }
+
+                log_info(logger, "PID %d recibido", contexto.pid);
+
+                ejecutar_proceso(&contexto);
+
+                list_destroy_and_destroy_elements(contexto.tabla_segmentos, free);
+
+                break;
+
+            default:
+
+                log_warning(logger,
+                            "Mensaje desconocido");
+
+                break;
+        }
+        
+    }
+}
+
+
+void ejecutar_proceso(t_contexto_ejecucion* contexto) {
+
+    bool ejecutando = true; //false en decode
+
+    while(ejecutando) {
+        //FETCH
+        char* instruccion = fetch(contexto);
+
+        if(instruccion == NULL) {
+            log_error(logger, "Error en FETCH");
+            /*ejecutando = false;
+            continue;*/
+            break;
+        }
+        //DECODE
+        t_instruccion instruccion_decodeada; // = decode(instruccion);
+
+        /*solo ejemplo de instruccion:*/
+        instruccion_decodeada.opcode = SET;
+        instruccion_decodeada.reg1 = AX;
+        instruccion_decodeada.valor1 = 5;
+        /*fin de ejemplo de instruccion, cuando este decode, solo dejar funcion decode*/
+
+        //EXECUTE
+        bool incrementar_pc = execute(&instruccion_decodeada,contexto);
+
+        // check_interrupt() -- falta implementar
+
+        if(incrementar_pc) {
+            contexto->registros.REG_PC++;
+        }
+        free(instruccion);
+    }
+}
+
+char* fetch(t_contexto_ejecucion* contexto) {
+
+    t_msg_tipo tipo = MSG_FETCH_INSTRUCCION;
+
+    //pide instruccion a K memory del pid .... en el pc ...
+    send(conexion_k_memory,&tipo,sizeof(tipo),0);
+    send(conexion_k_memory,&(contexto->pid),sizeof(uint32_t),0);
+    send(conexion_k_memory,&(contexto->registros.REG_PC),sizeof(uint32_t),0);
+
+    int tamanio_instruccion;
+
+    //recibe instruccion de K memory
+    ssize_t bytes_recibidos = recv(conexion_k_memory, &tamanio_instruccion, sizeof(int), MSG_WAITALL);//recibe el tamanioo de instruccion de K memory
+
+    if(bytes_recibidos <= 0) {
+        log_error(logger, "Error recibiendo tamaño de instrucción");
+        return NULL;
+    }
+
+    char* instruccion = malloc(tamanio_instruccion + 1);
+
+    if(instruccion == NULL) {
+        log_error(logger, "Error reservando memoria");
+        return NULL;
+    }
+
+    bytes_recibidos = recv(conexion_k_memory, instruccion, tamanio_instruccion, MSG_WAITALL);
+
+    if(bytes_recibidos <= 0) {
+        log_error(logger, "Error recibiendo instrucción");
+        free(instruccion);
+        return NULL;
+    }
+
+    instruccion[tamanio_instruccion] = '\0';
+
+    log_info(logger,"PID: %d - FETCH - PC: %d",contexto->pid,contexto->registros.REG_PC);
+
+    return instruccion;
+}
+
+bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
+
+    switch(instruccion->opcode) {
+        case NOOP:
+            log_info(logger, "Ejecutando NOOP"); //no hace nada
+            return true;
+
+        case SET:
+            ejecutar_set(instruccion,contexto);
+            return true;
+
+        case SUM:
+            ejecutar_sum(instruccion,contexto);
+            return true;
+
+        case SUB:
+            ejecutar_sub(instruccion,contexto);
+            return true;
+
+        case JNZ:
+            return ejecutar_jnz(instruccion,contexto);
+
+        case MOV_IN:    //al implementar MMU van a cambiar movin movout y copymem, 
+            ejecutar_mov_in(instruccion, contexto);
+            return true;
+
+        case MOV_OUT:
+            ejecutar_mov_out(instruccion, contexto);
+            return true;
+
+        case COPY_MEM:
+            ejecutar_copy_mem(instruccion, contexto);
+            return true;
+
+        case SLEEP:
+        case STDIN:
+        case STDOUT:
+        case MEM_ALLOC:
+        case MEM_FREE:
+        case MUTEX_CREATE:
+        case MUTEX_LOCK:
+        case MUTEX_UNLOCK:
+        case INIT_PROC:
+        case EXIT:
+            return ejecutar_syscall(instruccion, contexto);
+
+        default:
+            log_warning(logger,"Instruccion desconocida");
+            return true;
+    }
+}
+
+// Obtiene un registro de la CPU segun el enum recibido y devuelve
+// un puntero al registro real junto con el tamaño del mismo (8 o 32 bits).
+t_registro obtener_registro(t_contexto_ejecucion* contexto, t_registro_handler reg) {
+
+    t_registro reg_aux;
+
+    switch(reg) {
+        case AX:
+            reg_aux.registro = &(contexto->registros.REG_AX);
+            reg_aux.tamanio = sizeof(uint8_t);
+            break;
+
+        case BX:
+            reg_aux.registro = &(contexto->registros.REG_BX);
+            reg_aux.tamanio = sizeof(uint8_t);
+            break;
+
+        case CX:
+            reg_aux.registro = &(contexto->registros.REG_CX);
+            reg_aux.tamanio = sizeof(uint8_t);
+            break;
+
+        case DX:
+            reg_aux.registro = &(contexto->registros.REG_DX);
+            reg_aux.tamanio = sizeof(uint8_t);
+            break;
+
+        case EAX:
+            reg_aux.registro = &(contexto->registros.REG_EAX);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case EBX:
+            reg_aux.registro = &(contexto->registros.REG_EBX);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case ECX:
+            reg_aux.registro = &(contexto->registros.REG_ECX);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case EDX:
+            reg_aux.registro = &(contexto->registros.REG_EDX);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case SI:
+            reg_aux.registro = &(contexto->registros.REG_SI);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case DI:
+            reg_aux.registro = &(contexto->registros.REG_DI);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        case PC:
+            reg_aux.registro = &(contexto->registros.REG_PC);
+            reg_aux.tamanio = sizeof(uint32_t);
+            break;
+
+        default:
+            reg_aux.registro = NULL;
+            reg_aux.tamanio = 0;
+            break;
+    }
+
+    return reg_aux;
+}
+// Lee el valor de un registro de la CPU, manejando automaticamente si el registro es uint8_t o uint32_t.
+uint32_t leer_registro(t_contexto_ejecucion* contexto, t_registro_handler reg) {
+
+    t_registro registro = obtener_registro(contexto, reg);
+
+    if(registro.registro == NULL) {
+        return 0;
+    }
+
+    if(registro.tamanio == sizeof(uint8_t)) {
+        return *((uint8_t*) registro.registro);
+    }
+
+    return *((uint32_t*) registro.registro);
+}
+// Escribe un valor en un registro de la CPU, manejando automaticamente si el registro es uint8_t o uint32_t.
+void escribir_registro(t_contexto_ejecucion* contexto, t_registro_handler reg, uint32_t valor) {
+
+    t_registro registro = obtener_registro(contexto, reg);
+
+    if(registro.registro == NULL) {
+        return;
+    }
+
+    if(registro.tamanio == sizeof(uint8_t)) {
+        *((uint8_t*) registro.registro) = (uint8_t) valor;
+    }
+    else {
+        *((uint32_t*) registro.registro) = valor;
+    }
+}
+
+void ejecutar_set(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+    escribir_registro(contexto,instruccion->reg1,instruccion->valor1);
+    log_info(logger,"SET realizado");
+}
+
+void ejecutar_sum(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t valor_destino = leer_registro(contexto,instruccion->reg1);
+    uint32_t valor_origen = leer_registro(contexto,instruccion->reg2);
+
+    escribir_registro(contexto,instruccion->reg1,valor_destino + valor_origen);
+
+    log_info(logger,"SUM realizado");
+}
+
+void ejecutar_sub(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t valor_destino = leer_registro(contexto,instruccion->reg1);
+    uint32_t valor_origen = leer_registro(contexto,instruccion->reg2);
+
+    escribir_registro(contexto,instruccion->reg1,valor_destino - valor_origen);
+
+    log_info(logger,"SUB realizado");
+}
+
+bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t valor_registro = leer_registro(contexto,instruccion->reg1);
+
+    if(valor_registro != 0) {
+        contexto->registros.REG_PC = instruccion->valor1;
+        log_info(logger,"JNZ realizado");
+        return false;
+    }
+
+    return true;
+}
+
+void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t direccion_logica = leer_registro(contexto, SI);
+    t_msg_tipo tipo = MSG_MOV_IN;
+
+    // avisa a Kernel Memory que se hará una lectura de memoria
+    send(conexion_k_memory, &tipo, sizeof(tipo), 0);
+    // envía la dirección lógica desde donde leer
+    send(conexion_k_memory, &direccion_logica, sizeof(uint32_t), 0);
+
+    uint32_t valor;
+    // recibe el valor leído desde memoria
+    recv(conexion_k_memory, &valor, sizeof(uint32_t), MSG_WAITALL);
+    escribir_registro(contexto, instruccion->reg1, valor);
+
+    log_info(logger, "MOV_IN realizado");
+}
+
+void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t direccion_logica = leer_registro(contexto, DI);
+    uint32_t valor = leer_registro(contexto, instruccion->reg1);
+    t_msg_tipo tipo = MSG_MOV_OUT;
+    // avisa a Kernel Memory que se hará una escritura de memoria
+    send(conexion_k_memory, &tipo, sizeof(tipo), 0);
+    // envía la dirección lógica donde escribir
+    send(conexion_k_memory, &direccion_logica, sizeof(uint32_t), 0);
+    // envía el valor que debe guardarse en memoria
+    send(conexion_k_memory, &valor, sizeof(uint32_t), 0);
+
+    log_info(logger, "MOV_OUT realizado");
+}
+
+void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t direccion_origen = leer_registro(contexto, SI);
+    uint32_t direccion_destino = leer_registro(contexto, DI);
+    uint32_t tamanio = leer_registro(contexto, instruccion->reg1);
+
+    t_msg_tipo tipo = MSG_COPY_MEM;
+    // avisa a Kernel Memory que se hará una copia de memoria
+    send(conexion_k_memory, &tipo, sizeof(tipo), 0);
+    // envía la dirección lógica origen
+    send(conexion_k_memory, &direccion_origen, sizeof(uint32_t), 0);
+    // envía la dirección lógica destino
+    send(conexion_k_memory, &direccion_destino, sizeof(uint32_t), 0);
+    // envía la cantidad de bytes a copiar
+    send(conexion_k_memory, &tamanio, sizeof(uint32_t), 0);
+
+    log_info(logger, "COPY_MEM realizado");
+}
+
+bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    t_msg_tipo tipo;
+
+    switch(instruccion->opcode) {
+
+        case SLEEP:
+            tipo = MSG_IO_SLEEP;
+            break;
+
+        case STDIN:
+            tipo = MSG_IO_STDIN;
+            break;
+
+        case STDOUT:
+            tipo = MSG_IO_STDOUT;
+            break;
+
+        case MEM_ALLOC:
+            tipo = MSG_MEM_ALLOC;
+            break;
+
+        case MEM_FREE:
+            tipo = MSG_MEM_FREE;
+            break;
+
+        case MUTEX_CREATE:
+        case MUTEX_LOCK:
+        case MUTEX_UNLOCK:
+        case INIT_PROC:
+        case EXIT:
+            tipo = MSG_SYSCALL_KERNEL;
+            break;
+
+        default:
+            log_error(logger, "Syscall desconocida");
+            return true;
+    }
+
+    //se pausa la cpu
+    send(conexion_k_scheduler, &tipo, sizeof(tipo), 0);
+
+    if(tipo == MSG_SYSCALL_KERNEL) {
+        send(conexion_k_scheduler,&(instruccion->opcode),sizeof(t_opcode),0);
+    }
+
+    // enviar contexto actualizado -- aun no enviamos tabla de segmentos
+    send(conexion_k_scheduler,&(contexto->pid),sizeof(uint32_t),0);
+    send(conexion_k_scheduler,&(contexto->registros),sizeof(t_registros_cpu),0);
+
+    log_info(logger, "Syscall enviada al Kernel Scheduler");
+
+    return false; 
+}
