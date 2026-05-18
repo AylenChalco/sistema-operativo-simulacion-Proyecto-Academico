@@ -56,7 +56,11 @@ void* atender_clientes_km(void* arg) {
             // LOG OBLIGATORIO
             //AGREGO ID de CPU AL LOGGER- ID_CPU y FD no son lo mismo
             uint32_t id_cpu;
-            recv(fd_cliente, &id_cpu, sizeof(uint32_t), MSG_WAITALL);
+            if (recv(fd_cliente, &id_cpu, sizeof(uint32_t), MSG_WAITALL) <= 0) {
+                log_error(logger, "Error recibiendo ID de CPU - FD: %d", fd_cliente);
+                close(fd_cliente);
+                return NULL;
+            }
 
             log_info(logger, "## CPU %d Conectada - FD: %d",id_cpu, fd_cliente);
 
@@ -66,8 +70,11 @@ void* atender_clientes_km(void* arg) {
                 if (tipo == MSG_FETCH_INSTRUCCION) {
                     // Recibir PID y PC
                     uint32_t pid, pc;
-                    recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-                    recv(fd_cliente, &pc,  sizeof(uint32_t), MSG_WAITALL);
+                    // Si falla algún recv, corta el loop limpiamente
+                    if(recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL) <= 0)
+                        break;
+                    if(recv(fd_cliente, &pc,  sizeof(uint32_t), MSG_WAITALL) <= 0)
+                        break;
 
                     // Esperar INSTRUCTION_DELAY
                     int delay = config_get_int_value(config, "INSTRUCTION_DELAY");
@@ -79,11 +86,17 @@ void* atender_clientes_km(void* arg) {
                         uint32_t largo = strlen(instruccion) + 1;
                         send(fd_cliente, &largo, sizeof(uint32_t), 0);
                         send(fd_cliente, instruccion, largo, 0);
-                    } else {
-                        t_msg_tipo ok = MSG_OK;
-                        send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
-                    }   
-                }         
+                    }else {
+                        // Si no hay instrucción mandamos largo 0 para que la CPU lo maneje
+                        uint32_t largo = 0;
+                        send(fd_cliente, &largo, sizeof(uint32_t), 0); 
+                    }
+                } else {
+                    // Respondemos OK a cualquier otra cosa por ahora
+                    t_msg_tipo ok = MSG_OK;
+                    send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
+                }   
+                         
             }
 
             break;

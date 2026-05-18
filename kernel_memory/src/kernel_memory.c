@@ -36,14 +36,29 @@ int main(int argc, char* argv[]) {
     // 5. Loop de conexiones concurrentes
     while (1) {
         int fd_cliente = aceptar_conexion(fd_servidor);
-        if (fd_cliente < 0) continue;
-
+        if (fd_cliente < 0) {
+            log_error(logger, "Error aceptando conexion");
+            continue;
+        }
+        // Le reservamos memoria al fd para pasarselo al hilo sin que se pise    
         int* fd_ptr = malloc(sizeof(int));
-        *fd_ptr = fd_cliente;
+        if (!fd_ptr){
+            log_error(logger, "Error reservando memoria para fd");
+            close(fd_cliente);
+            continue;
+        }
 
+        *fd_ptr = fd_cliente;
+        // Se crea un hilo nuevo para atender a este cliente
         pthread_t hilo;
-        pthread_create(&hilo, NULL, atender_clientes_km, fd_ptr);
-        pthread_detach(hilo);
+        if (pthread_create(&hilo, NULL, atender_clientes_km, fd_ptr) != 0) {
+            log_error(logger, "Error creando hilo para FD: %d", fd_cliente); 
+            free(fd_ptr);
+            close(fd_cliente); // si no se crea el hilo, cerramos el fd para no dejarlo colgado
+            continue;
+        }
+
+        pthread_detach(hilo); // el hilo se limpia solo cuando termina
     }
 
     log_destroy(logger);
