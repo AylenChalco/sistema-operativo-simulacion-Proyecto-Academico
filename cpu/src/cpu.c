@@ -2,8 +2,7 @@
 #include "conexiones_cpu.h"
 #include "inicializar_cpu.h"
 #include "comunicaciones_cpu.h"
-#include "decode_cpu.h"
-#include "fetch_cpu.h"
+#include "ciclo_cpu.h"
 
  t_log* logger;
  t_config* config;
@@ -140,28 +139,7 @@ int main(int argc, char* argv[]) {
     //Mientras falta Fetch: Inicializo variables para testear. 
     //t_contexto_ejecucion contexto_ejecucion;
 
-    char* linea = strdup("SET AX 1");
-    t_instruccion instru_aux;
 
-    instru_aux = decode(linea);
-    
-    log_info(logger, "Aclaracion: Hay op_code y registros que se pueden ver como numeros, si son del 1 al 20 es normal" );
-    log_info(logger,
-    "\n"
-    "----- INSTRUCCION DECODEADA -----\n"
-    "Opcode : %s\n"
-    "Reg1   : %s\n"
-    "Reg2   : %s\n"
-    "Valor1 : %u\n"
-    "Valor2 : %u\n"
-    "--------------------------------",
-    opcode_to_string(instru_aux.opcode),
-    registro_to_string(instru_aux.reg1),
-    registro_to_string(instru_aux.reg2),
-    instru_aux.valor1,
-    instru_aux.valor2
-);
-    free(linea); //Libero memoria
 
     /* ---------------- EXECUTE ---------------- */
 

@@ -1,10 +1,11 @@
-#include "fetch_cpu.h"
+#include "ciclo_cpu.h"
+#include "decode_cpu.h"
 
 void ejecutar_ciclo_cpu() {
-    while (1) {
+    //while (1) {
 
         //Variables necesarias
-        //
+        /*
         t_msg_tipo tipo_mensaje;
 
         ssize_t bytes_recibidos = recv(conexion_k_scheduler, &tipo_mensaje, sizeof(tipo_mensaje), MSG_WAITALL);
@@ -12,7 +13,15 @@ void ejecutar_ciclo_cpu() {
         if (bytes_recibidos == 0) {
             log_warning(logger, "Kernel Scheduler desconectado");
             break;
-        }
+        }*/
+        
+        //Contexto auxiliar para pruebas del fetch...
+        log_info(logger, "Inicializo contexto para pruebas");
+        t_contexto_ejecucion contexto;
+        contexto.pid = 1;
+        contexto.registros.REG_PC = 0;
+        ejecutar_proceso(&contexto);
+        /*
         switch(tipo_mensaje) {
 
             case MSG_OK:
@@ -62,9 +71,9 @@ void ejecutar_ciclo_cpu() {
                             "Mensaje desconocido");
 
                 break;
-        }
+        }*/
         
-    }
+    //}
 }
 
 
@@ -73,8 +82,17 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
     bool ejecutando = true; //false en decode
 
     while(ejecutando) {
+
+        log_info(logger,
+         "===== INICIO CICLO ===== PID: %d | PC: %d",
+         contexto->pid,
+         contexto->registros.REG_PC);
         //FETCH
         char* instruccion = fetch(contexto);
+
+        log_info(logger,
+         "FETCH -> Instruccion recibida: %s",
+         instruccion);
 
         if(instruccion == NULL) {
             log_error(logger, "Error en FETCH");
@@ -84,6 +102,7 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         }
         //DECODE
         t_instruccion instruccion_decodeada; // = decode(instruccion);
+        //instruccion_decodeada = decode(instruccion);
 
         /*solo ejemplo de instruccion:*/
         instruccion_decodeada.opcode = SET;

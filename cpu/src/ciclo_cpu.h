@@ -1,5 +1,5 @@
-#ifndef FETCH_CPU_H
-#define FETCH_CPU_H
+#ifndef CICLO_CPU_H
+#define CICLO_CPU_H
 
 #include "gestor_cpu.h"
 
