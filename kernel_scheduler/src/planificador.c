@@ -155,7 +155,7 @@ void* hilo_largo_plazo(void* arg) {
         if (proceso == NULL) continue;
 
         proceso_transicion(proceso, READY);
-        log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso->pid);
+       
 
         if (algoritmo_activo == CMN) {
             // agregar a la cola de su prioridad
