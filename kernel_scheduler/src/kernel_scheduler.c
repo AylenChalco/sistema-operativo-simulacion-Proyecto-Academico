@@ -2,6 +2,7 @@
 #include "planificador.h"
 #include "conexiones_ks.h"
 #include "mutex.h"
+#include <utils/serializacion.h>
 
 //#include "conexiones_ks.c" //Ya se está incluyendo en kernel_scheduler.h con #include "conexiones_ks.h"
 
@@ -79,7 +80,17 @@ int main(int argc, char* argv[]) {
     }
     t_msg_tipo hs = MSG_HANDSHAKE_KERNEL_SCHEDULER;
     send(fd_kernel_memory, &hs, sizeof(t_msg_tipo), 0);
-    log_info(logger, "## Conectado a Kernel Memory");
+    t_msg_tipo respuesta_km;
+    recv(fd_kernel_memory, &respuesta_km, sizeof(t_msg_tipo), MSG_WAITALL);
+    if (respuesta_km == MSG_HANDSHAKE_KM || respuesta_km == MSG_OK) {
+        log_info(logger, "## Conectado a Kernel Memory");
+     }else {
+        log_error(logger, "## KM rechazó la conexión");
+        goto cleanup;
+    }
+    pthread_t th_km;
+    pthread_create(&th_km, NULL, atender_km, NULL);
+    pthread_detach(th_km);
 
     // --- SERVIDOR PARA CPUs e IOs ---
     int fd_servidor = iniciar_servidor(puerto_escucha);
@@ -89,7 +100,28 @@ int main(int argc, char* argv[]) {
     }
     log_info(logger, "## Servidor escuchando en puerto %s", puerto_escucha);
 
-    // --- LOOP PRINCIPAL ---
+    // --- CREAR PROCESO INICIAL (PID 0) ---
+        t_proceso* inicial = proceso_crear(0, proceso_inicial);  // prioridad 0 (max)
+        log_info(logger, "## (%d) Se crea el proceso inicial - Path: %s", inicial->pid, proceso_inicial);
+
+        // Avisar a KM
+        t_paquete* p_km = paquete_create(MSG_CREAR_PROCESO);
+        buffer_add_uint32(p_km->buffer, inicial->pid);
+        buffer_add_string(p_km->buffer, inicial->path);
+        paquete_enviar(p_km, fd_kernel_memory);
+        paquete_destroy(p_km);
+        log_info(logger, "## Aviso a KM enviado");
+
+        // Meter en NEW
+        pthread_mutex_lock(&mutex_new);
+        queue_push(cola_new, inicial);
+        pthread_mutex_unlock(&mutex_new);
+
+        pthread_mutex_lock(&mutex_cond_new);
+        pthread_cond_signal(&cond_new);
+        pthread_mutex_unlock(&mutex_cond_new);
+
+        // --- LOOP PRINCIPAL ---
     while (1) {
         int fd_cliente = aceptar_conexion(fd_servidor);
         if (fd_cliente < 0) continue;

@@ -1,4 +1,8 @@
 #include "conexiones_ks.h"
+#include "io_ks.h"
+#include <utils/serializacion.h>
+#include "planificador.h"
+#include "mutex.h"
 
 
 
@@ -8,6 +12,11 @@ t_list* cpus_conectadas;
 t_list* ios_conectadas;
 pthread_mutex_t mutex_cpus = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_ios  = PTHREAD_MUTEX_INITIALIZER;
+
+pthread_cond_t  cond_cpu_libre       = PTHREAD_COND_INITIALIZER;
+pthread_mutex_t mutex_cond_cpu_libre = PTHREAD_MUTEX_INITIALIZER;
+
+
 
 static const char* io_tipo_to_string(t_io_tipo tipo) {
     switch (tipo) {
@@ -50,20 +59,29 @@ void* atender_conexion(void* arg) {
                 return NULL;
             }
 
-            pthread_mutex_lock(&mutex_cpus);
-            list_add(cpus_conectadas, fd_guardado);
-            pthread_mutex_unlock(&mutex_cpus);
-
-            //AGREGO ID de CPU AL LOGGER- ID_CPU y FD no son lo mismo
-            uint32_t id_cpu;
+             uint32_t id_cpu;
             recv(fd_cliente, &id_cpu, sizeof(uint32_t), MSG_WAITALL);
 
-            log_info(logger, "## CPU %d Conectada - FD: %d",id_cpu, fd_cliente);
-            break;
+            t_cpu_conectada* cpu = malloc(sizeof(t_cpu_conectada));
+            cpu->fd      = fd_cliente;
+            cpu->id      = id_cpu;
+            cpu->ocupada = false;
+
+
+            pthread_mutex_lock(&mutex_cpus);
+            list_add(cpus_conectadas, cpu);
+            pthread_mutex_unlock(&mutex_cpus);
+
+            free(fd_guardado);  
+
+            log_info(logger, "## CPU %d Conectada - FD: %d", id_cpu, fd_cliente);
+
+            atender_cpu(fd_cliente, id_cpu);
+            close(fd_cliente);
+            return NULL;
         }
         case MSG_HANDSHAKE_IO: {
             t_msg_tipo respuesta = MSG_OK;
-
             if (enviar_confirmacion(fd_cliente, respuesta, logger) < 0) {
                 log_warning(logger, "No se pudo responder handshake a IO - FD: %d", fd_cliente);
                 close(fd_cliente);
@@ -71,35 +89,18 @@ void* atender_conexion(void* arg) {
                 return NULL;
             }
 
-            t_io_tipo tipo_io;
+            t_io_tipo tipo;
+            recv(fd_cliente, &tipo, sizeof(t_io_tipo), MSG_WAITALL);
+            log_info(logger, "## IO tipo %d Conectada - FD: %d", tipo, fd_cliente);
 
-            if (recv(fd_cliente, &tipo_io, sizeof(t_io_tipo), MSG_WAITALL) <= 0) {
-                log_warning(logger, "No se pudo recibir el tipo de IO - FD: %d", fd_cliente);
-                close(fd_cliente);
-                free(fd_guardado);
-                return NULL;
-            }
+            io_agregar(fd_cliente, tipo);  // o como se llame en tu codigo
+            atender_io(fd_cliente, tipo);  // queda escuchando hasta que la IO se desconecte
 
-            if (tipo_io == IO_INVALID) {
-                log_warning(logger, "Tipo de IO invalido - FD: %d", fd_cliente);
-                close(fd_cliente);
-                free(fd_guardado);
-                return NULL;
-            }
-
-            t_io_conectada* io_conectada = malloc(sizeof(t_io_conectada));
-            io_conectada->fd = fd_cliente;
-            io_conectada->tipo = tipo_io;
-
-            free(fd_guardado);
-
-            pthread_mutex_lock(&mutex_ios);
-            list_add(ios_conectadas, io_conectada);
-            pthread_mutex_unlock(&mutex_ios);
-
-            log_info(logger, "## IO Conectada - FD: %d - Tipo: %s", fd_cliente, io_tipo_to_string(tipo_io));
-            break;
+            close(fd_cliente);
+            return NULL;
         }
+
+           
         default:
             log_warning(logger, "Conexion desconocida - FD: %d", fd_cliente);
             enviar_confirmacion(fd_cliente, MSG_RECHAZADO, logger);
@@ -113,4 +114,323 @@ void* atender_conexion(void* arg) {
 void conexiones_destroy() {
     list_destroy_and_destroy_elements(cpus_conectadas, free);
     list_destroy_and_destroy_elements(ios_conectadas, free);
+}
+
+void atender_cpu(int fd_cliente, uint32_t id_cpu) {
+    while (1) {
+        t_msg_codigo op;
+        int bytes = recv(fd_cliente, &op, sizeof(t_msg_codigo), MSG_WAITALL);
+        if (bytes <= 0) {
+            log_info(logger, "## CPU %d desconectada", id_cpu);
+            return;
+        }
+
+        switch (op) {
+
+            // [string path][uint32 prioridad]
+            case MSG_INIT_PROC: {
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+                char*    path      = buffer_read_string(paquete->buffer);
+                uint32_t prioridad = buffer_read_uint32(paquete->buffer);
+
+                t_proceso* nuevo = proceso_crear(prioridad, path);
+                log_info(logger, "## (%d) - Solicitó syscall: INIT_PROC", nuevo->pid);
+
+                t_paquete* p_km = paquete_create(MSG_CREAR_PROCESO);
+                buffer_add_uint32(p_km->buffer, nuevo->pid);
+                buffer_add_string(p_km->buffer, nuevo->path);
+                paquete_enviar(p_km, fd_kernel_memory);
+                paquete_destroy(p_km);
+
+                pthread_mutex_lock(&mutex_new);
+                queue_push(cola_new, nuevo);
+                pthread_mutex_unlock(&mutex_new);
+
+                pthread_mutex_lock(&mutex_cond_new);
+                pthread_cond_signal(&cond_new);
+                pthread_mutex_unlock(&mutex_cond_new);
+
+                paquete_destroy(paquete);
+                free(path);
+                break;
+            }
+
+            // [uint32 pid]
+            case MSG_EXIT: {
+                uint32_t pid;
+                recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+                finalizar_proceso(pid, "EXIT");
+                break;
+            }
+
+            // [uint32 pid]
+            case MSG_SEG_FAULT: {
+                uint32_t pid;
+                recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+                finalizar_proceso(pid, "SEG_FAULT");
+                break;
+            }
+
+            // [uint32 pid][string nombre]
+            case MSG_MUTEX_CREATE: {
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+                uint32_t pid    = buffer_read_uint32(paquete->buffer);
+                char*    nombre = buffer_read_string(paquete->buffer);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                if (proceso != NULL) {
+                    log_info(logger, "## (%d) - Solicitó syscall: MUTEX_CREATE", pid);
+                    mutex_create(proceso, nombre);
+                }
+
+                paquete_destroy(paquete);
+                free(nombre);
+                break;
+            }
+
+            // [uint32 pid][string nombre]
+            case MSG_MUTEX_LOCK: {
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+                uint32_t pid    = buffer_read_uint32(paquete->buffer);
+                char*    nombre = buffer_read_string(paquete->buffer);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                if (proceso != NULL) {
+                    log_info(logger, "## (%d) - Solicitó syscall: MUTEX_LOCK", pid);
+                    mutex_lock(proceso, nombre);
+                }
+
+                paquete_destroy(paquete);
+                free(nombre);
+                break;
+            }
+
+            // [uint32 pid][string nombre]
+            case MSG_MUTEX_UNLOCK: {
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+                uint32_t pid    = buffer_read_uint32(paquete->buffer);
+                char*    nombre = buffer_read_string(paquete->buffer);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                if (proceso != NULL) {
+                    log_info(logger, "## (%d) - Solicitó syscall: MUTEX_UNLOCK", pid);
+                    mutex_unlock(proceso, nombre);
+                }
+
+                paquete_destroy(paquete);
+                free(nombre);
+                break;
+            }
+
+            // [uint32 pid][uint32 tiempo_ms]
+            case MSG_IO_SLEEP: {
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+                uint32_t pid    = buffer_read_uint32(paquete->buffer);
+                uint32_t tiempo = buffer_read_uint32(paquete->buffer);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                if (proceso != NULL) {
+                    log_info(logger, "## (%d) - Solicitó syscall: IO_SLEEP", pid);
+                    bloquear_proceso(proceso);
+                    enviar_sleep_a_io(pid, tiempo);
+                }
+
+                paquete_destroy(paquete);
+                break;
+            }
+
+            // [uint32 pid][uint32 dir_logica][uint32 tamano]
+            case MSG_IO_STDIN: {
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+                uint32_t pid        = buffer_read_uint32(paquete->buffer);
+                uint32_t dir_logica = buffer_read_uint32(paquete->buffer);
+                uint32_t tamano     = buffer_read_uint32(paquete->buffer);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                if (proceso != NULL) {
+                    log_info(logger, "## (%d) - Solicitó syscall: IO_STDIN", pid);
+                    bloquear_proceso(proceso);
+                    enviar_stdin_a_io(pid, dir_logica, tamano);
+                }
+
+                paquete_destroy(paquete);
+                break;
+            }
+
+            // [uint32 pid][uint32 dir_logica][uint32 tamano]
+            case MSG_IO_STDOUT: {
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+                uint32_t pid        = buffer_read_uint32(paquete->buffer);
+                uint32_t dir_logica = buffer_read_uint32(paquete->buffer);
+                uint32_t tamano     = buffer_read_uint32(paquete->buffer);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                if (proceso != NULL) {
+                    log_info(logger, "## (%d) - Solicitó syscall: IO_STDOUT", pid);
+                    bloquear_proceso(proceso);
+                    enviar_stdout_a_io(pid, dir_logica, tamano);
+                }
+
+                paquete_destroy(paquete);
+                break;
+            }
+
+            // [uint32 pid][uint32 id_segmento][uint32 tamano]
+            case MSG_MEM_ALLOC: {
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+                uint32_t pid    = buffer_read_uint32(paquete->buffer);
+                uint32_t id_seg = buffer_read_uint32(paquete->buffer);
+                uint32_t tamano = buffer_read_uint32(paquete->buffer);
+
+                log_info(logger, "## (%d) - Solicitó syscall: MEM_ALLOC", pid);
+
+                t_paquete* p_km = paquete_create(MSG_MEM_ALLOC);
+                buffer_add_uint32(p_km->buffer, pid);
+                buffer_add_uint32(p_km->buffer, id_seg);
+                buffer_add_uint32(p_km->buffer, tamano);
+                paquete_enviar(p_km, fd_kernel_memory);
+                paquete_destroy(p_km);
+
+                paquete_destroy(paquete);
+                break;
+            }
+
+            // [uint32 pid][uint32 id_segmento]
+            case MSG_MEM_FREE: {
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+                uint32_t pid    = buffer_read_uint32(paquete->buffer);
+                uint32_t id_seg = buffer_read_uint32(paquete->buffer);
+
+                log_info(logger, "## (%d) - Solicitó syscall: MEM_FREE", pid);
+
+                t_paquete* p_km = paquete_create(MSG_MEM_FREE);
+                buffer_add_uint32(p_km->buffer, pid);
+                buffer_add_uint32(p_km->buffer, id_seg);
+                paquete_enviar(p_km, fd_kernel_memory);
+                paquete_destroy(p_km);
+
+                paquete_destroy(paquete);
+                break;
+            }
+            // [uint32 pid]
+            case MSG_INTERRUPCION: {
+                uint32_t pid;
+                recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                if (proceso == NULL) break;
+
+                log_info(logger, "## (%d) - Desalojado por fin de quantum", pid);
+
+                int fd_cpu_anterior = proceso->fd_cpu;
+
+                // Sacar de EXEC
+                pthread_mutex_lock(&mutex_exec);
+                list_remove_element(lista_exec, proceso);
+                pthread_mutex_unlock(&mutex_exec);
+
+                // Cambiar estado y meter al final de READY
+                proceso_transicion(proceso, READY);
+                proceso->fd_cpu = -1;
+                t_algoritmo algoritmo_activo = obtener_algoritmo();
+                pthread_mutex_lock(&mutex_ready);
+                if (algoritmo_activo == CMN) {
+                    t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
+                    queue_push(cola, proceso);
+                } else {
+                    queue_push(cola_ready, proceso);
+                }
+                pthread_mutex_unlock(&mutex_ready);
+
+                // Liberar CPU
+                if (fd_cpu_anterior != -1) {
+                    liberar_cpu(fd_cpu_anterior);
+                }
+
+                // Despertar al corto plazo
+                pthread_mutex_lock(&mutex_cond_ready);
+                pthread_cond_signal(&cond_ready);
+                pthread_mutex_unlock(&mutex_cond_ready);
+                break;
+            }
+
+            default:
+                log_warning(logger, "## CPU %d - código desconocido: %d", id_cpu, op);
+                break;
+        }
+    }
+}
+
+t_cpu_conectada* buscar_cpu_libre() {
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+        if (!cpu->ocupada) return cpu;
+    }
+    return NULL;
+}
+
+void liberar_cpu(int fd_cpu) {
+    pthread_mutex_lock(&mutex_cpus);
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+        if (cpu->fd == fd_cpu) {
+            cpu->ocupada = false;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_cpus);
+
+    pthread_mutex_lock(&mutex_cond_cpu_libre);
+    pthread_cond_signal(&cond_cpu_libre);
+    pthread_mutex_unlock(&mutex_cond_cpu_libre);
+}
+
+void* atender_km(void* arg) {
+    while (1) {
+        t_msg_codigo op;
+        int bytes = recv(fd_kernel_memory, &op, sizeof(t_msg_codigo), MSG_WAITALL);
+        if (bytes <= 0) {
+            log_error(logger, "## Kernel Memory desconectado");
+            return NULL;
+        }
+
+        switch (op) {
+
+            // KM avisa que necesita compactar
+            case MSG_INICIAR_COMPACTACION: {
+                iniciar_compactacion();
+                t_msg_tipo respuesta = MSG_DESALOJO_CONFIRMADO;
+                send(fd_kernel_memory, &respuesta, sizeof(t_msg_tipo), 0);
+                break;
+            }
+
+            // KM confirma fin de compactación
+            case MSG_FIN_COMPACTACION: {
+                fin_compactacion();
+                break;
+            }
+
+            // KM avisa que hay memoria disponible (despertar mediano plazo)
+            case MSG_MEMORIA_DISPONIBLE: {
+                log_info(logger, "## KM - Memoria disponible");
+                pthread_mutex_lock(&mutex_cond_memoria);
+                pthread_cond_signal(&cond_memoria);
+                pthread_mutex_unlock(&mutex_cond_memoria);
+                break;
+            }
+
+            // KM avisa corrupción
+            case MSG_MEMORIA_CORRUPTA: {
+                log_error(logger, "## BSOD - Memoria corrupta detectada");
+                finalizar_todos_los_procesos();
+                exit(EXIT_FAILURE);
+                break;
+            }
+
+            default:
+                log_warning(logger, "## KM - código desconocido: %d", op);
+                break;
+        }
+    }
+    return NULL;
 }

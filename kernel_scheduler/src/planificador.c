@@ -1,5 +1,7 @@
 // kernel_scheduler/src/planificador.c
 #include "planificador.h"
+#include "mutex.h"
+#include "conexiones_ks.h"
 
 extern t_log* logger;
 
@@ -40,6 +42,10 @@ pthread_mutex_t mutex_cond_memoria = PTHREAD_MUTEX_INITIALIZER;
 // algoritmo activo
 static t_algoritmo algoritmo_activo;
 static int         quantum_ms;
+
+// Contador para asignar PID
+static uint32_t proximo_pid = 0;
+static pthread_mutex_t mutex_pid = PTHREAD_MUTEX_INITIALIZER;
 
 // estado a string
 char* estado_to_string(t_estado estado) {
@@ -172,9 +178,11 @@ void* hilo_largo_plazo(void* arg) {
     return NULL;
 }
 
+
 void* hilo_corto_plazo(void* arg) {
     while (1) {
-        // esperar a que haya algo en READY
+
+        // Esperar a que haya algo en READY
         pthread_mutex_lock(&mutex_cond_ready);
         while (1) {
             pthread_mutex_lock(&mutex_compactacion);
@@ -186,14 +194,10 @@ void* hilo_corto_plazo(void* arg) {
             }
 
             if (algoritmo_activo == CMN) {
-                // verificar si alguna cola multinivel tiene algo
                 bool hay_proceso = false;
                 for (int i = 0; i < list_size(colas_multinivel); i++) {
                     t_queue* cola = list_get(colas_multinivel, i);
-                    if (!queue_is_empty(cola)) {
-                        hay_proceso = true;
-                        break;
-                    }
+                    if (!queue_is_empty(cola)) { hay_proceso = true; break; }
                 }
                 if (hay_proceso) break;
             } else {
@@ -203,13 +207,22 @@ void* hilo_corto_plazo(void* arg) {
         }
         pthread_mutex_unlock(&mutex_cond_ready);
 
-        // sacar proceso de READY según algoritmo
-        t_proceso* proceso = NULL;
+        // Esperar a que haya una CPU libre
+        pthread_mutex_lock(&mutex_cond_cpu_libre);
+        while (1) {
+            pthread_mutex_lock(&mutex_cpus);
+            t_cpu_conectada* cpu_check = buscar_cpu_libre();
+            pthread_mutex_unlock(&mutex_cpus);
+            if (cpu_check != NULL) break;
+            pthread_cond_wait(&cond_cpu_libre, &mutex_cond_cpu_libre);
+        }
+        pthread_mutex_unlock(&mutex_cond_cpu_libre);
 
+        // Sacar proceso de READY según algoritmo
+        t_proceso* proceso = NULL;
         pthread_mutex_lock(&mutex_ready);
         if (algoritmo_activo == CMN) {
-            // recorrer colas de mayor a menor prioridad
-            for (int i = 0; i < list_size(colas_multinivel); i++) {         // hasta que no esté hecho CPU a checkear
+            for (int i = 0; i < list_size(colas_multinivel); i++) {
                 t_queue* cola = list_get(colas_multinivel, i);
                 if (!queue_is_empty(cola)) {
                     proceso = queue_pop(cola);
@@ -217,23 +230,52 @@ void* hilo_corto_plazo(void* arg) {
                 }
             }
         } else {
-            // FIFO y RR — una sola cola
             proceso = queue_pop(cola_ready);
         }
         pthread_mutex_unlock(&mutex_ready);
 
         if (proceso == NULL) continue;
 
-        // mandar proceso a una CPU libre
-        proceso_transicion(proceso, EXEC);
+        // Tomar una CPU libre y marcarla como ocupada
+        pthread_mutex_lock(&mutex_cpus);
+        t_cpu_conectada* cpu = buscar_cpu_libre();
+        if (cpu == NULL) {
+            // devolvemos el proceso a READY si lo tomó otro proceso 
+            pthread_mutex_unlock(&mutex_cpus);
+            pthread_mutex_lock(&mutex_ready);
+            if (algoritmo_activo == CMN) {
+                t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
+                list_add_in_index(cola->elements, 0, proceso);
+            } else {
+                list_add_in_index(cola_ready->elements, 0, proceso);
+            }
+            pthread_mutex_unlock(&mutex_ready);
+            continue;
+        }
+        cpu->ocupada    = true;
+        proceso->fd_cpu = cpu->fd;
+        pthread_mutex_unlock(&mutex_cpus);
 
-        // buscar CPU libre y mandarle el proceso
-        // send(fd_cpu, &proceso->pid, sizeof(uint32_t), 0);  // por lo que entendi el ks le manda el pid ya que es el que decide
-                                                              // quien ejecuta y el km el contexto de ejecucion en base al pid dado. 
+        // Cambiar estado y agregar a lista_exec
+        proceso_transicion(proceso, EXEC);
+        pthread_mutex_lock(&mutex_exec);
+        list_add(lista_exec, proceso);
+        pthread_mutex_unlock(&mutex_exec);
+
+        // Mandar PID a la CPU
+        t_msg_tipo op = MSG_SYSCALL_KERNEL;
+        send(cpu->fd, &op, sizeof(t_msg_tipo), 0);
+        send(cpu->fd, &proceso->pid, sizeof(uint32_t), 0);
+
+        // Si es RR o CMN, lanzar timer de quantum
+        if (algoritmo_activo == RR || algoritmo_activo == CMN) {
+            pthread_t hilo;
+            pthread_create(&hilo, NULL, hilo_timer_quantum, proceso);
+            pthread_detach(hilo);
+        }
     }
     return NULL;
 }
-
 void* hilo_mediano_plazo(void* arg) {
     while (1) {
         // esperar señal de KM de que hay memoria disponible
@@ -262,9 +304,220 @@ void* hilo_timer_suspension(void* arg) {
 }
 
 void bloquear_proceso(t_proceso* proceso) {
+    int fd_cpu_anterior = proceso->fd_cpu;
+
+    // Sacar de EXEC y mandar a BLOCK
+    pthread_mutex_lock(&mutex_exec);
+    list_remove_element(lista_exec, proceso);
+    pthread_mutex_unlock(&mutex_exec);
+
     proceso_transicion(proceso, BLOCK);
-    
+
+    pthread_mutex_lock(&mutex_block);
+    list_add(lista_block, proceso);
+    pthread_mutex_unlock(&mutex_block);
+
+    proceso->fd_cpu = -1;
+    if (fd_cpu_anterior != -1) {
+        liberar_cpu(fd_cpu_anterior);
+    }
+
+    // Lanzar timer de suspensión (lo que ya teníamos)
     pthread_t hilo;
     pthread_create(&hilo, NULL, hilo_timer_suspension, proceso);
     pthread_detach(hilo);
+}
+
+void desbloquear_proceso(t_proceso* proceso) {
+    proceso_transicion(proceso, READY);
+
+    pthread_mutex_lock(&mutex_ready);
+    if (algoritmo_activo == CMN) {
+        t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
+        queue_push(cola, proceso);
+    } else {
+        queue_push(cola_ready, proceso);
+    }
+    pthread_mutex_unlock(&mutex_ready);
+
+    // log obligatorio
+    log_info(logger, "## (%d) finalizó IO y pasa a READY", proceso->pid);
+
+    // despertar al corto plazo
+    pthread_mutex_lock(&mutex_cond_ready);
+    pthread_cond_signal(&cond_ready);
+    pthread_mutex_unlock(&mutex_cond_ready);
+}
+
+
+// Crea un proceso nuevo en memoria
+t_proceso* proceso_crear(uint32_t prioridad, char* path) {
+    pthread_mutex_lock(&mutex_pid);
+    uint32_t pid = proximo_pid++;
+    pthread_mutex_unlock(&mutex_pid);
+
+    t_proceso* p = malloc(sizeof(t_proceso));
+    p->pid       = pid;
+    p->prioridad = prioridad;
+    p->estado    = NEW;
+    p->fd_cpu    = -1;
+    p->path      = strdup(path);
+    return p;
+}
+
+// Busca un proceso por su PID en las listas donde puede estar
+t_proceso* buscar_proceso_por_pid(uint32_t pid) {
+    bool _coincide(void* elem) {
+        return ((t_proceso*) elem)->pid == pid;
+    }
+
+    // Busca en EXEC
+    pthread_mutex_lock(&mutex_exec);
+    t_proceso* p = list_find(lista_exec, _coincide);
+    pthread_mutex_unlock(&mutex_exec);
+    if (p) return p;
+
+    // Busca en BLOCK
+    pthread_mutex_lock(&mutex_block);
+    p = list_find(lista_block, _coincide);
+    pthread_mutex_unlock(&mutex_block);
+    if (p) return p;
+
+    return NULL;
+}
+
+// planificador.c
+void finalizar_proceso(uint32_t pid, char* motivo) {
+    t_proceso* proceso = buscar_proceso_por_pid(pid);
+    if (proceso == NULL) return;
+
+    int fd_cpu_anterior = proceso->fd_cpu;  // guardamos antes de liberar
+
+    liberar_mutexes_del_proceso(proceso);
+
+    pthread_mutex_lock(&mutex_exec);
+    list_remove_element(lista_exec, proceso);
+    pthread_mutex_unlock(&mutex_exec);
+
+    proceso_transicion(proceso, EXIT_STATE);
+    log_info(logger, "## (%d) finalizó su ejecución con motivo de %s", pid, motivo);
+
+    t_msg_tipo op_fin = MSG_EXIT;
+    send(fd_kernel_memory, &op_fin, sizeof(t_msg_tipo), 0);
+    send(fd_kernel_memory, &pid, sizeof(uint32_t), 0);
+
+    // Liberar la CPU si estaba ejecutando
+    if (fd_cpu_anterior != -1) {
+        liberar_cpu(fd_cpu_anterior);
+    }
+
+    free(proceso->path);
+    free(proceso);
+}
+
+void* hilo_timer_quantum(void* arg) {
+    t_proceso* proceso = (t_proceso*) arg;
+    uint32_t   pid_inicial = proceso->pid;
+    int        fd_cpu_inicial = proceso->fd_cpu;
+
+    usleep(quantum_ms * 1000);
+
+    pthread_mutex_lock(&mutex_exec);
+
+    // Verifica si el proceso sigue ejecutándose en la misma CPU
+    if (proceso->estado == EXEC && proceso->fd_cpu == fd_cpu_inicial) {
+        log_info(logger, "## (%d) - Desalojado por fin de quantum", pid_inicial);
+
+        
+        t_msg_tipo op = MSG_INTERRUPCION; // Mandar interrupción a la CPU
+        send(fd_cpu_inicial, &op, sizeof(t_msg_tipo), 0);
+    }
+
+    pthread_mutex_unlock(&mutex_exec);
+    return NULL;
+}
+
+void finalizar_todos_los_procesos() {
+    // Finalizar los de EXEC
+    pthread_mutex_lock(&mutex_exec);
+    while (!list_is_empty(lista_exec)) {
+        t_proceso* p = list_remove(lista_exec, 0);
+        proceso_transicion(p, EXIT_STATE);
+        log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
+        free(p->path);
+        free(p);
+    }
+    pthread_mutex_unlock(&mutex_exec);
+
+    // Finalizar los de READY
+    pthread_mutex_lock(&mutex_ready);
+    if (algoritmo_activo == CMN) {
+        for (int i = 0; i < list_size(colas_multinivel); i++) {
+            t_queue* cola = list_get(colas_multinivel, i);
+            while (!queue_is_empty(cola)) {
+                t_proceso* p = queue_pop(cola);
+                proceso_transicion(p, EXIT_STATE);
+                log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
+                free(p->path);
+                free(p);
+            }
+        }
+    } else {
+        while (!queue_is_empty(cola_ready)) {
+            t_proceso* p = queue_pop(cola_ready);
+            proceso_transicion(p, EXIT_STATE);
+            log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
+            free(p->path);
+            free(p);
+        }
+    }
+    pthread_mutex_unlock(&mutex_ready);
+
+    // Finalizar BLOCK
+    pthread_mutex_lock(&mutex_block);
+    while (!list_is_empty(lista_block)) {
+        t_proceso* p = list_remove(lista_block, 0);
+        proceso_transicion(p, EXIT_STATE);
+        log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
+        free(p->path);
+        free(p);
+    }
+    pthread_mutex_unlock(&mutex_block);
+
+    // Finalizar SUSP_BLOCK
+    pthread_mutex_lock(&mutex_susp_block);
+    while (!list_is_empty(lista_susp_block)) {
+        t_proceso* p = list_remove(lista_susp_block, 0);
+        proceso_transicion(p, EXIT_STATE);
+        log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
+        free(p->path);
+        free(p);
+    }
+    pthread_mutex_unlock(&mutex_susp_block);
+
+    // Finalizar SUSP_READY
+    pthread_mutex_lock(&mutex_susp_ready);
+    while (!list_is_empty(lista_susp_ready)) {
+        t_proceso* p = list_remove(lista_susp_ready, 0);
+        proceso_transicion(p, EXIT_STATE);
+        log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
+        free(p->path);
+        free(p);
+    }
+    pthread_mutex_unlock(&mutex_susp_ready);
+
+    // Finalizar NEW
+    pthread_mutex_lock(&mutex_new);
+    while (!queue_is_empty(cola_new)) {
+        t_proceso* p = queue_pop(cola_new);
+        proceso_transicion(p, EXIT_STATE);
+        log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
+        free(p->path);
+        free(p);
+    }
+    pthread_mutex_unlock(&mutex_new);
+}
+
+t_algoritmo obtener_algoritmo() {
+    return algoritmo_activo;
 }

@@ -1,4 +1,5 @@
 #include "io_ks.h"
+#include "planificador.h"
 
 static int enviar_todo(int fd, void* datos, size_t tamanio) { //Envía todo en una sola llamada
     size_t enviados = 0;
@@ -107,12 +108,11 @@ int enviar_sleep_a_io(uint32_t pid, uint32_t tiempo_ms) {
         return -1;
     }
 
-    return esperar_fin_io(fd_io, pid);
+    return 0; 
 }
 
-int enviar_stdout_a_io(uint32_t pid, char* contenido, uint32_t tamanio) {
+int enviar_stdout_a_io(uint32_t pid, uint32_t dir_logica, uint32_t tamano) {
     int fd_io = obtener_fd_io(IO_STDOUT);
-
     if (fd_io < 0) {
         log_error(logger, "No hay IO de tipo STDOUT conectada");
         return -1;
@@ -120,50 +120,85 @@ int enviar_stdout_a_io(uint32_t pid, char* contenido, uint32_t tamanio) {
 
     if (enviar_codigo(fd_io, MSG_IO_STDOUT) < 0 ||
         enviar_uint32(fd_io, pid) < 0 ||
-        enviar_uint32(fd_io, tamanio) < 0 ||
-        enviar_todo(fd_io, contenido, tamanio) < 0) {
+        enviar_uint32(fd_io, dir_logica) < 0 ||
+        enviar_uint32(fd_io, tamano) < 0) {
         log_error(logger, "No se pudo enviar la peticion STDOUT a IO");
         return -1;
     }
 
-    return esperar_fin_io(fd_io, pid);
+    return 0;
 }
 
-int enviar_stdin_a_io(uint32_t pid, uint32_t cantidad, char** buffer_leido) {
+int enviar_stdin_a_io(uint32_t pid, uint32_t dir_logica, uint32_t tamano) {
     int fd_io = obtener_fd_io(IO_STDIN);
-
     if (fd_io < 0) {
         log_error(logger, "No hay IO de tipo STDIN conectada");
         return -1;
     }
 
-    char* buffer = malloc(cantidad);
-
-    if (buffer == NULL) {
-        log_error(logger, "No se pudo reservar memoria para recibir STDIN");
-        return -1;
-    }
-
     if (enviar_codigo(fd_io, MSG_IO_STDIN) < 0 ||
         enviar_uint32(fd_io, pid) < 0 ||
-        enviar_uint32(fd_io, cantidad) < 0) {
+        enviar_uint32(fd_io, dir_logica) < 0 ||
+        enviar_uint32(fd_io, tamano) < 0) {
         log_error(logger, "No se pudo enviar la peticion STDIN a IO");
-        free(buffer);
         return -1;
     }
-
-    if (recibir_todo(fd_io, buffer, cantidad) < 0) {
-        log_error(logger, "No se pudo recibir el contenido de STDIN desde IO");
-        free(buffer);
-        return -1;
-    }
-
-    if (esperar_fin_io(fd_io, pid) < 0) {
-        free(buffer);
-        return -1;
-    }
-
-    *buffer_leido = buffer;
 
     return 0;
+}
+
+
+static void remover_io(int fd) {
+    pthread_mutex_lock(&mutex_ios);
+    
+    bool _es(void* elem) {
+        return ((t_io_conectada*) elem)->fd == fd;
+    }
+    
+    t_io_conectada* io = list_remove_by_condition(ios_conectadas, _es);
+    if (io != NULL) {
+        free(io);
+    }
+    
+    pthread_mutex_unlock(&mutex_ios);
+}
+
+void atender_io(int fd_cliente, t_io_tipo tipo) {
+    while (1) {
+        t_msg_codigo op;
+        int bytes = recv(fd_cliente, &op, sizeof(t_msg_codigo), MSG_WAITALL);
+        if (bytes <= 0) {
+            log_info(logger, "## IO desconectada - FD: %d", fd_cliente);
+            remover_io(fd_cliente);
+            return;
+        }
+
+        switch (op) {
+            // [uint32 pid]
+            case MSG_IO_FIN: {
+                uint32_t pid;
+                recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                if (proceso != NULL) {
+                    desbloquear_proceso(proceso);
+                }
+                break;
+            }
+
+            default:
+                log_warning(logger, "## IO FD %d - código desconocido: %d", fd_cliente, op);
+                break;
+        }
+    }
+}
+
+void io_agregar(int fd, t_io_tipo tipo) {
+    t_io_conectada* io = malloc(sizeof(t_io_conectada));
+    io->fd   = fd;
+    io->tipo = tipo;
+
+    pthread_mutex_lock(&mutex_ios);
+    list_add(ios_conectadas, io);
+    pthread_mutex_unlock(&mutex_ios);
 }

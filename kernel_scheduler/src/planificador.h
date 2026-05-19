@@ -29,6 +29,7 @@ typedef struct {
     t_estado  estado;
     int       fd_cpu;        // fd de la CPU que lo está ejecutando (-1 si no ejecuta)
     long      tiempo_bloqueo; // timestamp de cuando entró a BLOCK (para mediano plazo)
+    char*     path;
 } t_proceso;
 
 // --- Compactación ---
@@ -75,8 +76,16 @@ void* hilo_corto_plazo(void* arg);
 void* hilo_mediano_plazo(void* arg);
 char* estado_to_string(t_estado estado);
 void bloquear_proceso(t_proceso* proceso);
+void desbloquear_proceso(t_proceso* proceso);
 void* hilo_timer_suspension(void* arg);
 void fin_compactacion();
 void iniciar_compactacion();
+t_proceso* proceso_crear(uint32_t prioridad, char *path);
+t_proceso* buscar_proceso_por_pid(uint32_t pid);
+void finalizar_proceso(uint32_t pid, char* motivo);
+void* hilo_timer_quantum(void* arg);
+void finalizar_todos_los_procesos();
+t_algoritmo obtener_algoritmo();
+
 
 #endif

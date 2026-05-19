@@ -17,5 +17,5 @@ void mutex_init();
 void mutex_create(t_proceso* proceso, char* nombre);
 void mutex_lock(t_proceso* proceso, char* nombre);
 void mutex_unlock(t_proceso* proceso, char* nombre);
-
+void liberar_mutexes_del_proceso(t_proceso* proceso);
 #endif

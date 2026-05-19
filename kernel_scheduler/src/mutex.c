@@ -10,7 +10,7 @@ void mutex_init() {
     mutexes_sistema = list_create();
 }
 
-// busca un mutex por nombre — uso interno
+// busca un mutex por nombre
 static t_mutex* buscar_mutex(char* nombre) {
     bool _coincide(void* elem) {
         t_mutex* m = (t_mutex*) elem;
@@ -49,11 +49,11 @@ void mutex_lock(t_proceso* proceso, char* nombre) {
     }
 
     if (m->dueño == NULL) {
-        // libre → se lo damos
+        // libre, se lo damos
         m->dueño = proceso;
         log_info(logger, "## (%d) Toma el Mutex %s", proceso->pid, nombre);
     } else {
-        // tomado → bloqueamos al proceso y lo metemos en cola del mutex
+        // tomado, bloqueamos al proceso y lo metemos en cola del mutex
         queue_push(m->cola_espera, proceso);
         bloquear_proceso(proceso);
     }
@@ -84,8 +84,33 @@ void mutex_unlock(t_proceso* proceso, char* nombre) {
     if (!queue_is_empty(m->cola_espera)) {
         t_proceso* siguiente = queue_pop(m->cola_espera);
         m->dueño = siguiente;
+        desbloquear_proceso(siguiente);
         log_info(logger, "## (%d) Toma el Mutex %s", siguiente->pid, nombre);
-        // TODO: desbloquear al siguiente y mandarlo a READY
+    }
+
+    pthread_mutex_unlock(&mutex_mutexes);
+}
+
+void liberar_mutexes_del_proceso(t_proceso* proceso) {
+    pthread_mutex_lock(&mutex_mutexes);
+
+    for (int i = 0; i < list_size(mutexes_sistema); i++) {
+        t_mutex* m = list_get(mutexes_sistema, i);
+
+        if (m->dueño == proceso) {
+            m->dueño = NULL;
+            log_info(logger, "## (%d) Libera el Mutex %s", proceso->pid, m->nombre);
+
+            if (!queue_is_empty(m->cola_espera)) {
+                t_proceso* siguiente = queue_pop(m->cola_espera);
+                m->dueño = siguiente;
+                desbloquear_proceso(siguiente);
+                log_info(logger, "## (%d) Toma el Mutex %s", siguiente->pid, m->nombre);
+            }
+        }
+
+        bool _es(void* elem) { return elem == proceso; }
+        list_remove_by_condition(m->cola_espera->elements, _es);
     }
 
     pthread_mutex_unlock(&mutex_mutexes);

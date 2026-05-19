@@ -33,12 +33,12 @@ typedef enum {
     MSG_FETCH_INSTRUCCION,
     MSG_CREAR_PROCESO,   
 
-    // CPU <-> KM MEMORIA
+    // CPU - KM MEMORIA
     MSG_MOV_IN,
     MSG_MOV_OUT,
     MSG_COPY_MEM,
 
-    // CPU <-> KS 
+    // CPU - KS 
     MSG_MEM_ALLOC,
     MSG_MEM_FREE,
 
@@ -53,7 +53,21 @@ typedef enum {
 
     // Interrupciones
     MSG_INTERRUPCION,
-    MSG_SEG_FAULT
+    MSG_SEG_FAULT,
+
+     // Memoria
+    MSG_MEMORIA_DISPONIBLE,    
+    MSG_MEMORIA_CORRUPTA,      // BSOD
+    MSG_FIN_COMPACTACION,   
+    MSG_DESALOJO_CONFIRMADO,
+    MSG_INICIAR_COMPACTACION,  
+
+    // Ejecución
+    MSG_EJECUTAR_PROCESO,  
+
+    // Suspensión
+    MSG_SUSPENDER_PROCESO,     // KS pide a KM que mueva segmentos a swap
+    MSG_DES_SUSPENDER_PROCESO  // KS pide a KM que traiga segmentos desde swap
 } t_msg_codigo;
 
 typedef enum {
