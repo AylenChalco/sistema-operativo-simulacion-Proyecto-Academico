@@ -92,16 +92,12 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
 
         contexto->registros.REG_PC = 0;
 
-        log_info(logger,
-         "===== INICIO CICLO ===== PID: %d | PC: %d",
+        log_info(logger, "## PID: %d - FETCH - Program Counter: %d",
          contexto->pid,
          contexto->registros.REG_PC);
+        
         //FETCH
         char* instruccion = fetch(contexto);
-
-        log_info(logger,
-         "FETCH -> Instruccion recibida: %s",
-         instruccion);
 
         if(instruccion == NULL) {
             log_error(logger, "Error en FETCH");
@@ -109,6 +105,11 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
             continue;*/
             break;
         }
+
+        log_info(logger,
+         "Instruccion recibida: %s",
+         instruccion);
+
         //DECODE
         t_instruccion instruccion_decodeada; // = decode(instruccion);
         //instruccion_decodeada = decode(instruccion);
