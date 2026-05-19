@@ -116,6 +116,7 @@ int main(int argc, char* argv[]) {
         pthread_mutex_lock(&mutex_new);
         queue_push(cola_new, inicial);
         pthread_mutex_unlock(&mutex_new);
+        log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", inicial->pid);
 
         pthread_mutex_lock(&mutex_cond_new);
         pthread_cond_signal(&cond_new);
