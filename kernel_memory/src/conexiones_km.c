@@ -31,11 +31,17 @@ void* atender_clientes_km(void* arg) {
                 if (tipo == MSG_CONSULTAR_MEMORIA_LIBRE) {
                         uint32_t memoria_libre = 999999; // POR AHORA PARA EL CHECK 2 ES UN NUMERO FIJO
                         send(fd_cliente, &memoria_libre, sizeof(uint32_t), 0);
-                }  else if (tipo == MSG_CREAR_PROCESO) {
+                } else if (tipo == MSG_CREAR_PROCESO) {
+                    // El KS manda con paquete_enviar, que incluye un tamaño de buffer antes del payload.
+                    // Hay que leer ese tamaño primero, después el contenido.
+                    uint32_t buffer_size;
+                    recv(fd_cliente, &buffer_size, sizeof(uint32_t), MSG_WAITALL);
+
                     // Recibir PID
                     uint32_t pid;
                     recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-                    // Recibir path
+
+                    // Recibir path (largo + string)
                     uint32_t largo;
                     recv(fd_cliente, &largo, sizeof(uint32_t), MSG_WAITALL);
                     char* path = malloc(largo);
@@ -49,7 +55,8 @@ void* atender_clientes_km(void* arg) {
                     send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
                 }
             }
-            break;
+          
+                break;
         }    
         
         case MSG_HANDSHAKE_CPU:{

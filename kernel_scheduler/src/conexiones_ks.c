@@ -403,6 +403,10 @@ void* atender_km(void* arg) {
                 send(fd_kernel_memory, &respuesta, sizeof(t_msg_tipo), 0);
                 break;
             }
+            case MSG_OK: {
+            // No pasa naranja
+                break;
+}
 
             // KM confirma fin de compactación
             case MSG_FIN_COMPACTACION: {
