@@ -76,6 +76,10 @@ void* atender_conexion(void* arg) {
 
             log_info(logger, "## CPU %d Conectada - FD: %d", id_cpu, fd_cliente);
 
+            pthread_mutex_lock(&mutex_cond_cpu_libre);
+            pthread_cond_signal(&cond_cpu_libre);
+            pthread_mutex_unlock(&mutex_cond_cpu_libre);
+
             atender_cpu(fd_cliente, id_cpu);
             close(fd_cliente);
             return NULL;
