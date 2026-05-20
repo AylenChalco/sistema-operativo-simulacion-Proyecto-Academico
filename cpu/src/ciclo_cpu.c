@@ -2,11 +2,12 @@
 #include "decode_cpu.h"
 
 void ejecutar_ciclo_cpu() {
+
+    log_info(logger, "## Inicio ciclo de ejecucion");
+
     while (1) {
 
         //Variables necesarias
-
-        log_info(logger, "## Inicio ciclo de ejecucion");
         
         t_msg_tipo tipo_mensaje;
 
@@ -22,16 +23,23 @@ void ejecutar_ciclo_cpu() {
             case MSG_SYSCALL_KERNEL:
 
                 t_contexto_ejecucion contexto;
+                uint32_t pid_recibido;
 
-                //recibe PID de k scheduler 
-                recv(conexion_k_scheduler, &(contexto.pid), sizeof(uint32_t), MSG_WAITALL);
+                //Recibe PID de Scheduler
+                recv(conexion_k_scheduler, &(pid_recibido), sizeof(uint32_t), MSG_WAITALL);
 
+                //Avisa a Scheduler que recibio PID correctamente
+                t_msg_tipo mensaje_enviar = MSG_OK;
+                send(conexion_k_scheduler,&mensaje_enviar,sizeof(mensaje_enviar),0);
+
+                //##Recibir el resto del contexto de ejecucion //falta, para el check-3
+/*
                 //recv(conexion_k_scheduler, &(contexto.registros), sizeof(t_registros_cpu), MSG_WAITALL);
 
                 int cantidad_segmentos;
 
                 //recv(conexion_k_scheduler, &cantidad_segmentos, sizeof(int), MSG_WAITALL);
-/*
+
                 contexto.tabla_segmentos = list_create();
 
                 for(int i = 0; i < cantidad_segmentos; i++) {
@@ -53,8 +61,9 @@ void ejecutar_ciclo_cpu() {
                 }*/
 
                 
-                t_msg_tipo mensaje_enviar = MSG_OK;
-                send(conexion_k_scheduler,&mensaje_enviar,sizeof(mensaje_enviar),0);
+                 //Mientras no ese implementado MSG_SOLICITUD_CONTEXTO, usar esto
+                contexto = hardcodear_contexto_de_prueba(pid_recibido);
+                //---------------------------------------------------------------//
 
                 ejecutar_proceso(&contexto);
 
@@ -80,9 +89,6 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
 
     while(ejecutando) {
 
-         //Hardcodeo PC con el valor 0
-        contexto->registros.REG_PC = 0;
-
         log_info(logger, "## PID: %d - FETCH - Program Counter: %d",contexto->pid, contexto->registros.REG_PC);
         
         //FETCH
@@ -95,18 +101,16 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
             break;
         }
 
-        log_info(logger,
-         "Instruccion recibida: %s",
-         instruccion);
+        log_info(logger, "Instruccion recibida: %s", instruccion);
 
         //DECODE
-        t_instruccion instruccion_decodeada; // = decode(instruccion);
-        //instruccion_decodeada = decode(instruccion);
+        t_instruccion instruccion_decodeada = decode(instruccion);
 
-        /*solo ejemplo de instruccion:*/
-        instruccion_decodeada.opcode = SET;
-        instruccion_decodeada.reg1 = AX;
-        instruccion_decodeada.valor1 = 5;
+        /*solo ejemplo de instruccion:*/ /*
+        t_instruccion instruccion_decodeada_para_pruebas;
+        instruccion_decodeada_para_pruebas.opcode = SET;
+        instruccion_decodeada_para_pruebas.reg1 = AX;
+        instruccion_decodeada_para_pruebas.valor1 = 5;*/
         /*fin de ejemplo de instruccion, cuando este decode, solo dejar funcion decode*/
 
         //EXECUTE
@@ -368,16 +372,22 @@ void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto)
     t_msg_tipo tipo = MSG_MOV_IN;
 
     // avisa a Kernel Memory que se hará una lectura de memoria
-    send(conexion_k_memory, &tipo, sizeof(tipo), 0);
+    send(conexion_k_memory, &tipo, sizeof(tipo), 0); /*
     // envía la dirección lógica desde donde leer
     send(conexion_k_memory, &direccion_logica, sizeof(uint32_t), 0);
 
     uint32_t valor;
     // recibe el valor leído desde memoria
     recv(conexion_k_memory, &valor, sizeof(uint32_t), MSG_WAITALL);
-    escribir_registro(contexto, instruccion->reg1, valor);
-
-    log_info(logger, "MOV_IN realizado");
+    escribir_registro(contexto, instruccion->reg1, valor);*/
+    
+    //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
+    recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
+    if(tipo != MSG_OK) {
+        log_error(logger,"Kernel Memory no respondió OK en MOV_IN");}
+    else{
+        log_info(logger, "MOV_IN realizado");
+    }
 }
 
 void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
@@ -388,11 +398,19 @@ void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
     // avisa a Kernel Memory que se hará una escritura de memoria
     send(conexion_k_memory, &tipo, sizeof(tipo), 0);
     // envía la dirección lógica donde escribir
-    send(conexion_k_memory, &direccion_logica, sizeof(uint32_t), 0);
+    //send(conexion_k_memory, &direccion_logica, sizeof(uint32_t), 0);
     // envía el valor que debe guardarse en memoria
-    send(conexion_k_memory, &valor, sizeof(uint32_t), 0);
+    //send(conexion_k_memory, &valor, sizeof(uint32_t), 0);
 
-    log_info(logger, "MOV_OUT realizado");
+    //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
+    recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
+    if(tipo != MSG_OK) {
+        log_error(logger,"Kernel Memory no respondió OK en MOV_IN");}
+    else{
+        log_info(logger, "MOV_OUT realizado");
+    }
+
+   
 }
 
 void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
@@ -403,15 +421,22 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
     t_msg_tipo tipo = MSG_COPY_MEM;
     // avisa a Kernel Memory que se hará una copia de memoria
-    send(conexion_k_memory, &tipo, sizeof(tipo), 0);
+    send(conexion_k_memory, &tipo, sizeof(tipo), 0); /*
     // envía la dirección lógica origen
     send(conexion_k_memory, &direccion_origen, sizeof(uint32_t), 0);
     // envía la dirección lógica destino
     send(conexion_k_memory, &direccion_destino, sizeof(uint32_t), 0);
     // envía la cantidad de bytes a copiar
-    send(conexion_k_memory, &tamanio, sizeof(uint32_t), 0);
+    send(conexion_k_memory, &tamanio, sizeof(uint32_t), 0); */
 
-    log_info(logger, "COPY_MEM realizado");
+    //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
+    recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
+    if(tipo != MSG_OK) {
+        log_error(logger,"Kernel Memory no respondió OK en COPY_MEM");}
+    else{
+        log_info(logger, "COPY_MEM realizado");
+    }
+
 }
 
 bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
@@ -468,3 +493,30 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
 
     return false; 
 }
+
+//## Inicilizo contexto con valores nulos, para pruebas
+t_contexto_ejecucion hardcodear_contexto_de_prueba(uint32_t pid_recibido){
+    t_contexto_ejecucion contexto;
+
+    contexto.pid = pid_recibido;
+
+    contexto.registros.REG_PC = 0;
+    contexto.registros.REG_AX = 0;
+    contexto.registros.REG_BX = 0;
+    contexto.registros.REG_CX = 0;
+    contexto.registros.REG_DX = 0;
+
+    contexto.registros.REG_EAX = 0;
+    contexto.registros.REG_EBX = 0;
+    contexto.registros.REG_ECX = 0;
+    contexto.registros.REG_EDX = 0;
+
+    contexto.registros.REG_SI = 0;
+    contexto.registros.REG_DI = 0;
+
+    contexto.tabla_segmentos = list_create();
+
+    return contexto;
+
+}
+

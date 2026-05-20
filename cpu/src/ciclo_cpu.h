@@ -31,5 +31,8 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
 bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 
+/*Funcion de prueba*/
+t_contexto_ejecucion hardcodear_contexto_de_prueba(uint32_t pid_recibido);
+
 
 #endif
