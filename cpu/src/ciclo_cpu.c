@@ -132,9 +132,14 @@ char* fetch(t_contexto_ejecucion* contexto) {
     log_info(logger, "Solicito la siguiente instruccion");
 
     //pide instruccion a K memory del pid .... en el pc ...
-    send(conexion_k_memory,&tipo,sizeof(tipo),0);
-    send(conexion_k_memory,&(contexto->pid),sizeof(uint32_t),0);
-    send(conexion_k_memory,&(contexto->registros.REG_PC),sizeof(uint32_t),0);
+    t_paquete* paquete = paquete_create(MSG_FETCH_INSTRUCCION);
+
+    buffer_add_uint32(paquete->buffer, contexto->pid);
+    buffer_add_uint32(paquete->buffer, contexto->registros.REG_PC);
+
+    paquete_enviar(paquete, conexion_k_memory);
+
+    paquete_destroy(paquete);
 
     int tamanio_instruccion;
 
