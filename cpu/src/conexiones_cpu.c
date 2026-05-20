@@ -31,7 +31,7 @@ static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_mo
         return -1;
     }   
 
-    log_info(logger, "Conexion establecida con %s", nombre_modulo);
+    log_info(logger, "## Conexion establecida con %s", nombre_modulo);
 
     return conexion;
 

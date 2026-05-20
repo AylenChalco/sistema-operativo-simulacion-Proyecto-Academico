@@ -6,7 +6,7 @@ void ejecutar_ciclo_cpu() {
 
         //Variables necesarias
 
-        log_info(logger, "Iniciando ciclo de ejecucion...Esperando PID del Kernel");
+        log_info(logger, "## Inicio ciclo de ejecucion");
         
         t_msg_tipo tipo_mensaje;
 
@@ -16,23 +16,14 @@ void ejecutar_ciclo_cpu() {
             log_warning(logger, "Kernel Scheduler desconectado");
             break;
         }
-
-        log_info(logger, "Mensaje recibido: %d", tipo_mensaje);
         
-        //Contexto auxiliar para pruebas del fetch...
-        /*
-        log_info(logger, "Inicializo contexto para pruebas");
-        t_contexto_ejecucion contexto;
-        contexto.pid = 1;
-        contexto.registros.REG_PC = 0;
-        ejecutar_proceso(&contexto);*/
         switch(tipo_mensaje) {
 
             case MSG_SYSCALL_KERNEL:
 
                 t_contexto_ejecucion contexto;
 
-                //recibe contexto de k scheduler 
+                //recibe PID de k scheduler 
                 recv(conexion_k_scheduler, &(contexto.pid), sizeof(uint32_t), MSG_WAITALL);
 
                 //recv(conexion_k_scheduler, &(contexto.registros), sizeof(t_registros_cpu), MSG_WAITALL);
@@ -61,7 +52,6 @@ void ejecutar_ciclo_cpu() {
                     list_add(contexto.tabla_segmentos, segmento);
                 }*/
 
-                log_info(logger, "PID %d recibido", contexto.pid);
                 
                 t_msg_tipo mensaje_enviar = MSG_OK;
                 send(conexion_k_scheduler,&mensaje_enviar,sizeof(mensaje_enviar),0);
@@ -90,11 +80,10 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
 
     while(ejecutando) {
 
+         //Hardcodeo PC con el valor 0
         contexto->registros.REG_PC = 0;
 
-        log_info(logger, "## PID: %d - FETCH - Program Counter: %d",
-         contexto->pid,
-         contexto->registros.REG_PC);
+        log_info(logger, "## PID: %d - FETCH - Program Counter: %d",contexto->pid, contexto->registros.REG_PC);
         
         //FETCH
         char* instruccion = fetch(contexto);
@@ -136,7 +125,7 @@ char* fetch(t_contexto_ejecucion* contexto) {
 
     t_msg_tipo tipo = MSG_FETCH_INSTRUCCION;
 
-    log_info(logger, "Solicitando la sigueinte instruccion");
+    log_info(logger, "Solicito la siguiente instruccion");
 
     //pide instruccion a K memory del pid .... en el pc ...
     send(conexion_k_memory,&tipo,sizeof(tipo),0);
@@ -151,6 +140,12 @@ char* fetch(t_contexto_ejecucion* contexto) {
     if(bytes_recibidos <= 0) {
         log_error(logger, "Error recibiendo tamaño de instrucción");
         return NULL;
+    }
+
+    log_info(logger, "Tamaño:  %d", tamanio_instruccion);
+
+    if(tamanio_instruccion==0){
+      log_error(logger, "## No se encontro instruccion %d en Memory", contexto->registros.REG_PC);
     }
 
     char* instruccion = malloc(tamanio_instruccion + 1);

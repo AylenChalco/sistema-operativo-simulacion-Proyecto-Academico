@@ -152,7 +152,7 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- LIBERAR MEMORIA ---------------- */
 
-    log_info(logger, "El programa funciono correctamente, ha llegado a su FIN");
+    log_info(logger, "## El programa funciono correctamente, ha llegado a su FIN");
 
     terminar_programa();
 
