@@ -31,6 +31,12 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
 bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 
+/* check interrupt */
+bool check_interrupt(t_contexto_ejecucion* contexto);
+void enviar_contexto_a_memory(t_contexto_ejecucion* contexto);
+void avisar_interrupcion_a_scheduler(uint32_t pid, uint32_t motivo);
+bool es_syscall(t_opcode opcode);
+
 /*Funcion de prueba*/
 t_contexto_ejecucion hardcodear_contexto_de_prueba(uint32_t pid_recibido);
 

@@ -98,6 +98,24 @@ void* atender_clientes_km(void* arg) {
                         uint32_t largo = 0;
                         send(fd_cliente, &largo, sizeof(uint32_t), 0); 
                     }
+                } else if (tipo == MSG_ACTUALIZAR_CONTEXTO) {
+                    uint32_t pid;
+                    t_registros_cpu registros;
+
+                    if (recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL) <= 0) {
+                        log_error(logger, "Error recibiendo PID para actualizar contexto");
+                        break;
+                    }
+
+                    if (recv(fd_cliente, &registros, sizeof(t_registros_cpu), MSG_WAITALL) <= 0) {
+                        log_error(logger, "Error recibiendo registros para actualizar contexto");
+                        break;
+                    }
+
+                    log_info(logger, "## PID: %d - Contexto actualizado", pid);
+
+                    t_msg_tipo ok = MSG_OK;
+                    send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
                 } else {
                     // Respondemos OK a cualquier otra cosa por ahora
                     t_msg_tipo ok = MSG_OK;

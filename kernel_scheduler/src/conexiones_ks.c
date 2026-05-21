@@ -319,7 +319,10 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
             // [uint32 pid]
             case MSG_INTERRUPCION: {
                 uint32_t pid;
+                uint32_t motivo;
+
                 recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+                recv(fd_cliente, &motivo, sizeof(uint32_t), MSG_WAITALL);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
                 if (proceso == NULL) break;

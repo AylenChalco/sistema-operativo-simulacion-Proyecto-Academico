@@ -17,6 +17,7 @@
 #include <ctype.h>
 #include <stdbool.h>
 #include <string.h>
+#include <errno.h>
 
 //ACA ESTAN LAS VARIABLES GLOBALES DE MODULO CPU
 

@@ -1,6 +1,8 @@
 #include "ciclo_cpu.h"
 #include "decode_cpu.h"
 
+#define MOTIVO_FIN_QUANTUM 1
+
 void ejecutar_ciclo_cpu() {
 
     log_info(logger, "## Inicio ciclo de ejecucion");
@@ -116,11 +118,18 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         //EXECUTE
         bool incrementar_pc = execute(&instruccion_decodeada,contexto);
 
-        // check_interrupt() -- falta implementar
+        // check_interrupt() 
 
-        if(incrementar_pc) {
+         if(incrementar_pc || es_syscall(instruccion_decodeada.opcode)) {
             contexto->registros.REG_PC++;
         }
+
+        if (es_syscall(instruccion_decodeada.opcode)) {
+            ejecutando = false;
+        } else if (check_interrupt(contexto)) {
+            ejecutando = false;
+        }
+        
         free(instruccion);
     }
 }
@@ -497,6 +506,79 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
     log_info(logger, "Syscall enviada al Kernel Scheduler");
 
     return false; 
+}
+
+bool check_interrupt(t_contexto_ejecucion* contexto) {
+    t_msg_tipo tipo;
+
+    ssize_t bytes = recv(
+        conexion_k_scheduler,
+        &tipo,
+        sizeof(t_msg_tipo),
+        MSG_DONTWAIT
+    );
+
+    if (bytes < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            return false;
+        }
+
+        log_error(logger, "Error revisando interrupciones");
+        return false;
+    }
+
+    if (bytes == 0) {
+        log_warning(logger, "Kernel Scheduler desconectado");
+        return false;
+    }
+
+    if (tipo != MSG_INTERRUPCION) {
+        log_warning(logger, "Mensaje inesperado durante check_interrupt: %d", tipo);
+        return false;
+    }
+
+    log_info(logger, "## Interrupción recibida");
+
+    enviar_contexto_a_memory(contexto);
+    avisar_interrupcion_a_scheduler(contexto->pid, MOTIVO_FIN_QUANTUM);
+
+    return true;
+}
+
+void enviar_contexto_a_memory(t_contexto_ejecucion* contexto) {
+    t_msg_tipo tipo = MSG_ACTUALIZAR_CONTEXTO;
+
+    send(conexion_k_memory, &tipo, sizeof(t_msg_tipo), 0);
+    send(conexion_k_memory, &(contexto->pid), sizeof(uint32_t), 0);
+    send(conexion_k_memory, &(contexto->registros), sizeof(t_registros_cpu), 0);
+
+    t_msg_tipo respuesta;
+    recv(conexion_k_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
+
+    if (respuesta != MSG_OK) {
+        log_error(logger, "Kernel Memory no confirmó actualización de contexto");
+    }
+}
+
+void avisar_interrupcion_a_scheduler(uint32_t pid, uint32_t motivo) {
+    t_msg_tipo tipo = MSG_INTERRUPCION;
+
+    send(conexion_k_scheduler, &tipo, sizeof(t_msg_tipo), 0);
+    send(conexion_k_scheduler, &pid, sizeof(uint32_t), 0);
+    send(conexion_k_scheduler, &motivo, sizeof(uint32_t), 0);
+}
+
+bool es_syscall(t_opcode opcode) {
+    return opcode == SLEEP ||
+           opcode == STDIN ||
+           opcode == STDOUT ||
+           opcode == MEM_ALLOC ||
+           opcode == MEM_FREE ||
+           opcode == MUTEX_CREATE ||
+           opcode == MUTEX_LOCK ||
+           opcode == MUTEX_UNLOCK ||
+           opcode == INIT_PROC ||
+           opcode == EXIT;
 }
 
 //## Inicilizo contexto con valores nulos, para pruebas

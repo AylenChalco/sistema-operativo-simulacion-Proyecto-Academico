@@ -33,10 +33,11 @@ typedef enum {
     MSG_FETCH_INSTRUCCION,
     MSG_CREAR_PROCESO,   
 
-    // CPU - KM MEMORIA
+    // CPU - KM 
     MSG_MOV_IN,
     MSG_MOV_OUT,
     MSG_COPY_MEM,
+    MSG_ACTUALIZAR_CONTEXTO,
 
     // CPU - KS 
     MSG_MEM_ALLOC,
