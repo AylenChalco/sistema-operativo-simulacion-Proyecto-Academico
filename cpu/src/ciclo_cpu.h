@@ -40,5 +40,8 @@ bool es_syscall(t_opcode opcode);
 /*Funcion de prueba*/
 t_contexto_ejecucion hardcodear_contexto_de_prueba(uint32_t pid_recibido);
 
+char* registro_to_string(t_registro_handler reg);
+char* opcode_to_string(t_opcode opcode);
+
 
 #endif

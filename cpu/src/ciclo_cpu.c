@@ -69,14 +69,16 @@ void ejecutar_ciclo_cpu() {
 
                 ejecutar_proceso(&contexto);
 
+                log_info(logger, "## PID: %d - Finalizó ejecución en CPU", contexto.pid);
+
                 list_destroy_and_destroy_elements(contexto.tabla_segmentos, free);
 
-                return;
+                break;
 
             default:
 
                 log_warning(logger,
-                            "Mensaje desconocido");
+                            "Mensaje de Scheduler desconocido. No llego ningun PID del proximo proceso");
 
                 break;
         }
@@ -106,24 +108,26 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         log_info(logger, "Instruccion recibida: %s", instruccion);
 
         //DECODE
-        log_info(logger, "Iniciando DECODE");
         t_instruccion instruccion_decodeada = decode(instruccion);
 
-        /*solo ejemplo de instruccion:*/ /*
-        t_instruccion instruccion_decodeada_para_pruebas;
-        instruccion_decodeada_para_pruebas.opcode = SET;
-        instruccion_decodeada_para_pruebas.reg1 = AX;
-        instruccion_decodeada_para_pruebas.valor1 = 5;*/
-        /*fin de ejemplo de instruccion, cuando este decode, solo dejar funcion decode*/
-
         //EXECUTE
-        log_info(logger, "Iniciando EXECUTE");
+        log_info(logger,
+            "## PID: %d - Ejecutando: %s %s %s - %d %d",
+            contexto->pid, 
+            opcode_to_string(instruccion_decodeada.opcode), 
+            registro_to_string(instruccion_decodeada.reg1),
+            registro_to_string(instruccion_decodeada.reg2),
+            instruccion_decodeada.valor1,
+            instruccion_decodeada.valor2);
+
         bool incrementar_pc = execute(&instruccion_decodeada,contexto);
 
         // check_interrupt() 
 
-        log_info(logger, "Resultado interrupt: %d", incrementar_pc);
-        log_info(logger, "Resultado interrupt: %d", es_syscall(instruccion_decodeada.opcode));
+        log_info(logger, "Resultado de incremento: %d - Resultado de syscall: %d", 
+        incrementar_pc, 
+        es_syscall(instruccion_decodeada.opcode));
+
 
          if(incrementar_pc || es_syscall(instruccion_decodeada.opcode)) {
             contexto->registros.REG_PC++;
@@ -143,7 +147,7 @@ char* fetch(t_contexto_ejecucion* contexto) {
 
     t_msg_tipo tipo = MSG_FETCH_INSTRUCCION;
 
-    log_info(logger, "Solicito la siguiente instruccion");
+    log_info(logger, "Solicito la siguiente instruccion..");
 
     //pide instruccion a K memory del pid .... en el pc ...
     t_paquete* paquete = paquete_create(MSG_FETCH_INSTRUCCION);
@@ -154,6 +158,8 @@ char* fetch(t_contexto_ejecucion* contexto) {
     paquete_enviar(paquete, conexion_k_memory);
 
     paquete_destroy(paquete);
+
+    log_info(logger, "Espero la siguiente instruccion..");
 
     int tamanio_instruccion;
 
@@ -189,7 +195,7 @@ char* fetch(t_contexto_ejecucion* contexto) {
 
     instruccion[tamanio_instruccion] = '\0';
 
-    log_info(logger,"PID: %d - FETCH - PC: %d",contexto->pid,contexto->registros.REG_PC);
+    log_info(logger,"## PID: %d - FETCH - PC: %d",contexto->pid,contexto->registros.REG_PC);
 
     return instruccion;
 }
@@ -612,5 +618,64 @@ t_contexto_ejecucion hardcodear_contexto_de_prueba(uint32_t pid_recibido){
 
     return contexto;
 
+}
+
+char* opcode_to_string(t_opcode opcode) {
+
+    switch(opcode) {
+
+        case NOOP:          return "NOOP";
+        case SET:           return "SET";
+        case SUM:           return "SUM";
+        case SUB:           return "SUB";
+        case JNZ:           return "JNZ";
+
+        case MOV_IN:        return "MOV_IN";
+        case MOV_OUT:       return "MOV_OUT";
+        case COPY_MEM:      return "COPY_MEM";
+
+        case SLEEP:         return "SLEEP";
+
+        case STDIN:         return "STDIN";
+        case STDOUT:        return "STDOUT";
+
+        case MEM_ALLOC:     return "MEM_ALLOC";
+        case MEM_FREE:      return "MEM_FREE";
+
+        case MUTEX_CREATE:  return "MUTEX_CREATE";
+        case MUTEX_LOCK:    return "MUTEX_LOCK";
+        case MUTEX_UNLOCK:  return "MUTEX_UNLOCK";
+
+        case INIT_PROC:     return "INIT_PROC";
+
+        case EXIT:          return "EXIT";
+
+        default:            return "DESCONOCIDO";
+    }
+}
+
+
+// funciones auxiliares
+char* registro_to_string(t_registro_handler reg) {
+
+    switch(reg) {
+
+        case AX:    return "AX";
+        case BX:    return "BX";
+        case CX:    return "CX";
+        case DX:    return "DX";
+
+        case EAX:   return "EAX";
+        case EBX:   return "EBX";
+        case ECX:   return "ECX";
+        case EDX:   return "EDX";
+
+        case SI:    return "SI";
+        case DI:    return "DI";
+
+        case PC:    return "PC";
+
+        default:    return "NULL";
+    }
 }
 

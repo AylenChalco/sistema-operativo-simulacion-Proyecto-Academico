@@ -168,30 +168,3 @@ void terminar_programa() {
     exit(EXIT_FAILURE);
 }
 
-//funciones auxiliares por mientras: 
-char* opcode_to_string(t_opcode opcode) {
-
-    switch(opcode) {
-
-        case NOOP: return "NOOP";
-        case SET: return "SET";
-        case SUM: return "SUM";
-        case SUB: return "SUB";
-
-        default: return "DESCONOCIDO";
-    }
-}
-
-//funciones auxiliares por mientras: 
-char* registro_to_string(t_registro_handler reg) {
-
-    switch(reg) {
-
-        case AX: return "AX";
-        case BX: return "BX";
-        case CX: return "CX";
-
-        default: return "NULL";
-    }
-}
-
