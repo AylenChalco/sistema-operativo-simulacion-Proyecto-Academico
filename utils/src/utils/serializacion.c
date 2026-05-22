@@ -92,11 +92,32 @@ t_paquete* paquete_recibir(int fd) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->buffer = malloc(sizeof(t_buffer));
 
-    recv(fd, &paquete->codigo_operacion, sizeof(t_msg_tipo), MSG_WAITALL);
-    recv(fd, &paquete->buffer->size, sizeof(uint32_t), MSG_WAITALL);
+    ssize_t bytes = recv(fd, &paquete->codigo_operacion, sizeof(t_msg_tipo), MSG_WAITALL);
+
+    if(bytes <= 0) {
+        free(paquete->buffer);
+        free(paquete);
+        return NULL;
+    }
+
+    bytes = recv(fd, &paquete->buffer->size, sizeof(uint32_t), MSG_WAITALL);
+
+    if(bytes <= 0) {
+        free(paquete->buffer);
+        free(paquete);
+        return NULL;
+    }
+
     paquete->buffer->offset = 0;
     paquete->buffer->stream = malloc(paquete->buffer->size);
-    recv(fd, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+    bytes = recv(fd, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+
+    if(bytes <= 0) {
+        free(paquete->buffer->stream);
+        free(paquete->buffer);
+        free(paquete);
+        return NULL;
+    }
 
     return paquete;
 }

@@ -78,14 +78,18 @@ buffer_destroy(buffer);
             while (1)
 {
     t_paquete* paquete = paquete_recibir(fd_cliente);
+    
+    if (paquete == NULL) {
+    log_warning(logger, "CPU desconectada - FD: %d", fd_cliente);
+    break;
+}
+
     t_msg_tipo tipo = paquete->codigo_operacion;
                 if (tipo == MSG_FETCH_INSTRUCCION) {
                      // La CPU envia en paquete: [pid (uint32) | pc (uint32)]
                     
                     uint32_t pid = buffer_read_uint32(paquete->buffer);
                     uint32_t pc  = buffer_read_uint32(paquete->buffer);
-                    log_info(logger,"%u", pid);
-                    log_info(logger,"%u", pc);
                     paquete_destroy(paquete);
 
                     // Esperar INSTRUCTION_DELAY
