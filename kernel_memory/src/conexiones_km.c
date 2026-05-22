@@ -35,10 +35,20 @@ void* atender_clientes_km(void* arg) {
                 } else if (tipo == MSG_CREAR_PROCESO) {
                     // El KS envia mensaje en paquete: [pid (uint32) | largo_path (uint32) | path]
                     // paquete_recibir lee el tamaño del buffer y el contenido de una sola vez
-                    t_paquete* paquete = paquete_recibir(fd_cliente);
-                    uint32_t pid  = buffer_read_uint32(paquete->buffer);
-                    char*    path = buffer_read_string(paquete->buffer);
-                    paquete_destroy(paquete);  // liberar memoria del paquete
+                    uint32_t size;
+recv(fd_cliente, &size, sizeof(uint32_t), MSG_WAITALL);
+
+t_buffer* buffer = buffer_create(size);
+
+recv(fd_cliente, buffer->stream, size, MSG_WAITALL);
+
+uint32_t pid = buffer_read_uint32(buffer);
+char* path = buffer_read_string(buffer);
+
+log_info(logger, "PID RECIBIDO CREAR_PROCESO: %u", pid);
+log_info(logger, "PATH RECIBIDO: %s", path);
+
+buffer_destroy(buffer);
 
                     km_crear_proceso(pid, path);
                     free(path);
@@ -65,13 +75,17 @@ void* atender_clientes_km(void* arg) {
             log_info(logger, "## CPU %d Conectada - FD: %d",id_cpu, fd_cliente);
 
             t_msg_tipo tipo;
-            while (recv(fd_cliente, &tipo, sizeof(t_msg_tipo), MSG_WAITALL) > 0)
-            {
+            while (1)
+{
+    t_paquete* paquete = paquete_recibir(fd_cliente);
+    t_msg_tipo tipo = paquete->codigo_operacion;
                 if (tipo == MSG_FETCH_INSTRUCCION) {
                      // La CPU envia en paquete: [pid (uint32) | pc (uint32)]
-                    t_paquete* paquete = paquete_recibir(fd_cliente);
+                    
                     uint32_t pid = buffer_read_uint32(paquete->buffer);
                     uint32_t pc  = buffer_read_uint32(paquete->buffer);
+                    log_info(logger,"%u", pid);
+                    log_info(logger,"%u", pc);
                     paquete_destroy(paquete);
 
                     // Esperar INSTRUCTION_DELAY

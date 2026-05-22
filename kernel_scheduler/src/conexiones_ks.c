@@ -133,9 +133,17 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
             // [string path][uint32 prioridad]
             case MSG_INIT_PROC: {
-                t_paquete* paquete = paquete_recibir(fd_cliente);
-                char*    path      = buffer_read_string(paquete->buffer);
-                uint32_t prioridad = buffer_read_uint32(paquete->buffer);
+                uint32_t size;
+recv(fd_cliente, &size, sizeof(uint32_t), MSG_WAITALL);
+
+t_buffer* buffer = buffer_create(size);
+
+recv(fd_cliente, buffer->stream, size, MSG_WAITALL);
+
+char* path = buffer_read_string(buffer);
+uint32_t prioridad = buffer_read_uint32(buffer);
+
+buffer_destroy(buffer);
 
                 t_proceso* nuevo = proceso_crear(prioridad, path);
                 log_info(logger, "## (%d) - Solicitó syscall: INIT_PROC", nuevo->pid);
@@ -154,7 +162,7 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 pthread_cond_signal(&cond_new);
                 pthread_mutex_unlock(&mutex_cond_new);
 
-                paquete_destroy(paquete);
+                //paquete_destroy(paquete);
                 free(path);
                 break;
             }
