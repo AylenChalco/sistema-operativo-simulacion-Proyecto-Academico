@@ -71,7 +71,7 @@ void ejecutar_ciclo_cpu() {
 
                 list_destroy_and_destroy_elements(contexto.tabla_segmentos, free);
 
-                break;
+                return;
 
             default:
 
@@ -106,6 +106,7 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         log_info(logger, "Instruccion recibida: %s", instruccion);
 
         //DECODE
+        log_info(logger, "Iniciando DECODE");
         t_instruccion instruccion_decodeada = decode(instruccion);
 
         /*solo ejemplo de instruccion:*/ /*
@@ -116,9 +117,13 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         /*fin de ejemplo de instruccion, cuando este decode, solo dejar funcion decode*/
 
         //EXECUTE
+        log_info(logger, "Iniciando EXECUTE");
         bool incrementar_pc = execute(&instruccion_decodeada,contexto);
 
         // check_interrupt() 
+
+        log_info(logger, "Resultado interrupt: %d", incrementar_pc);
+        log_info(logger, "Resultado interrupt: %d", es_syscall(instruccion_decodeada.opcode));
 
          if(incrementar_pc || es_syscall(instruccion_decodeada.opcode)) {
             contexto->registros.REG_PC++;
@@ -126,9 +131,9 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
 
         if (es_syscall(instruccion_decodeada.opcode)) {
             ejecutando = false;
-        } else if (check_interrupt(contexto)) {
+        } /*else if (check_interrupt(contexto)) {
             ejecutando = false;
-        }
+        }*/
         
         free(instruccion);
     }
@@ -164,6 +169,7 @@ char* fetch(t_contexto_ejecucion* contexto) {
 
     if(tamanio_instruccion==0){
       log_error(logger, "## No se encontro instruccion %d en Memory", contexto->registros.REG_PC);
+       return NULL;
     }
 
     char* instruccion = malloc(tamanio_instruccion + 1);
@@ -484,7 +490,7 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
         case MUTEX_UNLOCK:
         case INIT_PROC:
         case EXIT:
-            tipo = MSG_SYSCALL_KERNEL;
+            tipo = MSG_EXIT;
             break;
 
         default:
@@ -531,6 +537,7 @@ bool check_interrupt(t_contexto_ejecucion* contexto) {
         log_warning(logger, "Kernel Scheduler desconectado");
         return false;
     }
+    log_info(logger, "Tipo recibido en interrupt: %d", tipo);
 
     if (tipo != MSG_INTERRUPCION) {
         log_warning(logger, "Mensaje inesperado durante check_interrupt: %d", tipo);
