@@ -1,5 +1,6 @@
 #include "conexiones_km.h"
 #include "instrucciones_km.h"
+#include <utils/serializacion.h>
 
 
 void* atender_clientes_km(void* arg) {
@@ -32,20 +33,12 @@ void* atender_clientes_km(void* arg) {
                         uint32_t memoria_libre = 999999; // POR AHORA PARA EL CHECK 2 ES UN NUMERO FIJO
                         send(fd_cliente, &memoria_libre, sizeof(uint32_t), 0);
                 } else if (tipo == MSG_CREAR_PROCESO) {
-                    // El KS manda con paquete_enviar, que incluye un tamaño de buffer antes del payload.
-                    // Hay que leer ese tamaño primero, después el contenido.
-                    uint32_t buffer_size;
-                    recv(fd_cliente, &buffer_size, sizeof(uint32_t), MSG_WAITALL);
-
-                    // Recibir PID
-                    uint32_t pid;
-                    recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-
-                    // Recibir path (largo + string)
-                    uint32_t largo;
-                    recv(fd_cliente, &largo, sizeof(uint32_t), MSG_WAITALL);
-                    char* path = malloc(largo);
-                    recv(fd_cliente, path, largo, MSG_WAITALL);
+                    // El KS envia mensaje en paquete: [pid (uint32) | largo_path (uint32) | path]
+                    // paquete_recibir lee el tamaño del buffer y el contenido de una sola vez
+                    t_paquete* paquete = paquete_recibir(fd_cliente);
+                    uint32_t pid  = buffer_read_uint32(paquete->buffer);
+                    char*    path = buffer_read_string(paquete->buffer);
+                    paquete_destroy(paquete);  // liberar memoria del paquete
 
                     km_crear_proceso(pid, path);
                     free(path);
@@ -75,13 +68,11 @@ void* atender_clientes_km(void* arg) {
             while (recv(fd_cliente, &tipo, sizeof(t_msg_tipo), MSG_WAITALL) > 0)
             {
                 if (tipo == MSG_FETCH_INSTRUCCION) {
-                    // Recibir PID y PC
-                    uint32_t pid, pc;
-                    // Si falla algún recv, corta el loop limpiamente
-                    if(recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL) <= 0)
-                        break;
-                    if(recv(fd_cliente, &pc,  sizeof(uint32_t), MSG_WAITALL) <= 0)
-                        break;
+                     // La CPU envia en paquete: [pid (uint32) | pc (uint32)]
+                    t_paquete* paquete = paquete_recibir(fd_cliente);
+                    uint32_t pid = buffer_read_uint32(paquete->buffer);
+                    uint32_t pc  = buffer_read_uint32(paquete->buffer);
+                    paquete_destroy(paquete);
 
                     // Esperar INSTRUCTION_DELAY
                     int delay = config_get_int_value(config, "INSTRUCTION_DELAY");
