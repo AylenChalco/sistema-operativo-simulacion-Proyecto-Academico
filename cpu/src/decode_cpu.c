@@ -13,9 +13,11 @@ t_instruccion decode(char* linea){
 
     char** partes = string_split(linea," ");
     int i;
+    //Para testear decode
+    /*
     for(i = 0; partes[i] != NULL; i++) {
         log_info(logger, "%s", partes[i]);     
-    }
+    }*/
 
     if(partes[0]==NULL || partes[0][0] == '\0'){
         log_info(logger, "Error, cadena vacia");

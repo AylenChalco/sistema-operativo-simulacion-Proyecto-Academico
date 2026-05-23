@@ -31,8 +31,8 @@ void ejecutar_ciclo_cpu() {
                 recv(conexion_k_scheduler, &(pid_recibido), sizeof(uint32_t), MSG_WAITALL);
 
                 //Avisa a Scheduler que recibio PID correctamente
-                t_msg_tipo mensaje_enviar = MSG_OK;
-                send(conexion_k_scheduler,&mensaje_enviar,sizeof(mensaje_enviar),0);
+                //t_msg_tipo mensaje_enviar = MSG_OK;
+                //send(conexion_k_scheduler,&mensaje_enviar,sizeof(mensaje_enviar),0);
 
                 //##Recibir el resto del contexto de ejecucion //falta, para el check-3
 /*
@@ -135,9 +135,9 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
 
         if (es_syscall(instruccion_decodeada.opcode)) {
             ejecutando = false;
-        } /*else if (check_interrupt(contexto)) {
+        } else if (check_interrupt(contexto)) {
             ejecutando = false;
-        }*/
+        }
         
         free(instruccion);
     }
@@ -513,7 +513,7 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
 
     // enviar contexto actualizado -- aun no enviamos tabla de segmentos
     send(conexion_k_scheduler,&(contexto->pid),sizeof(uint32_t),0);
-    send(conexion_k_scheduler,&(contexto->registros),sizeof(t_registros_cpu),0);
+    //send(conexion_k_scheduler,&(contexto->registros),sizeof(t_registros_cpu),0);
 
     log_info(logger, "Syscall enviada al Kernel Scheduler");
 
