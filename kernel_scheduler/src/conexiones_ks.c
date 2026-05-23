@@ -253,54 +253,76 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
             // [uint32 pid][uint32 tiempo_ms]
             case MSG_IO_SLEEP: {
-                t_paquete* paquete = paquete_recibir(fd_cliente);
-                uint32_t pid    = buffer_read_uint32(paquete->buffer);
-                uint32_t tiempo = buffer_read_uint32(paquete->buffer);
+                t_buffer* buffer = buffer_recibir(fd_cliente); // No uso paquete_recibir() porque el opcode ya fue leído antes del switch.
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir payload de syscall SLEEP");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                uint32_t tiempo = buffer_read_uint32(buffer);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
+
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: IO_SLEEP", pid);
                     bloquear_proceso(proceso);
                     enviar_sleep_a_io(pid, tiempo);
                 }
 
-                paquete_destroy(paquete);
+                buffer_destroy(buffer);
                 break;
             }
 
+
             // [uint32 pid][uint32 dir_logica][uint32 tamano]
             case MSG_IO_STDIN: {
-                t_paquete* paquete = paquete_recibir(fd_cliente);
-                uint32_t pid        = buffer_read_uint32(paquete->buffer);
-                uint32_t dir_logica = buffer_read_uint32(paquete->buffer);
-                uint32_t tamano     = buffer_read_uint32(paquete->buffer);
+                t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir payload de syscall STDIN");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                uint32_t dir_logica = buffer_read_uint32(buffer);
+                uint32_t tamano = buffer_read_uint32(buffer);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
+
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: IO_STDIN", pid);
                     bloquear_proceso(proceso);
                     enviar_stdin_a_io(pid, dir_logica, tamano);
                 }
 
-                paquete_destroy(paquete);
+                buffer_destroy(buffer);
                 break;
             }
 
             // [uint32 pid][uint32 dir_logica][uint32 tamano]
             case MSG_IO_STDOUT: {
-                t_paquete* paquete = paquete_recibir(fd_cliente);
-                uint32_t pid        = buffer_read_uint32(paquete->buffer);
-                uint32_t dir_logica = buffer_read_uint32(paquete->buffer);
-                uint32_t tamano     = buffer_read_uint32(paquete->buffer);
+                t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir payload de syscall STDOUT");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                uint32_t dir_logica = buffer_read_uint32(buffer);
+                uint32_t tamano = buffer_read_uint32(buffer);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
+
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: IO_STDOUT", pid);
                     bloquear_proceso(proceso);
                     enviar_stdout_a_io(pid, dir_logica, tamano);
                 }
 
-                paquete_destroy(paquete);
+                buffer_destroy(buffer);
                 break;
             }
 

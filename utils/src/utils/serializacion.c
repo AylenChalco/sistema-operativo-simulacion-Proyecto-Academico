@@ -121,3 +121,21 @@ t_paquete* paquete_recibir(int fd) {
 
     return paquete;
 }
+
+// Recibe el tamaño y el contenido de un buffer, sin leer el código de operación.
+t_buffer* buffer_recibir(int fd) {
+    uint32_t size;
+
+    if (recv(fd, &size, sizeof(uint32_t), MSG_WAITALL) <= 0) {
+        return NULL;
+    }
+
+    t_buffer* buffer = buffer_create(size);
+
+    if (recv(fd, buffer->stream, size, MSG_WAITALL) <= 0) {
+        buffer_destroy(buffer);
+        return NULL;
+    }
+
+    return buffer;
+}

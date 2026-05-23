@@ -336,11 +336,8 @@ void desbloquear_proceso(t_proceso* proceso) {
 
     proceso_transicion(proceso, READY);
 
-    log_info(logger, "## (%d) finalizó IO y pasa a READY", proceso->pid);
-
     pthread_mutex_lock(&mutex_ready);
 
-    pthread_mutex_lock(&mutex_ready);
     if (algoritmo_activo == CMN) {
         t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
         queue_push(cola, proceso);

@@ -34,5 +34,6 @@ t_paquete* paquete_create(t_msg_tipo codigo);
 void       paquete_destroy(t_paquete* paquete);
 void       paquete_enviar(t_paquete* paquete, int fd);
 t_paquete* paquete_recibir(int fd);
+t_buffer* buffer_recibir(int fd);
 
 #endif
