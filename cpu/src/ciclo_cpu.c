@@ -395,10 +395,12 @@ bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     uint32_t direccion_logica = leer_registro(contexto, SI);
-    t_msg_tipo tipo = MSG_MOV_IN;
 
-    // avisa a Kernel Memory que se hará una lectura de memoria
-    send(conexion_k_memory, &tipo, sizeof(tipo), 0); /*
+    // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
+    t_paquete* paquete = paquete_create(MSG_MOV_IN); //Despues entraran mas datos al paquete
+    paquete_enviar(paquete, conexion_k_memory);
+    paquete_destroy(paquete);
+    /*
     // envía la dirección lógica desde donde leer
     send(conexion_k_memory, &direccion_logica, sizeof(uint32_t), 0);
 
@@ -408,6 +410,7 @@ void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto)
     escribir_registro(contexto, instruccion->reg1, valor);*/
     
     //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
+    t_msg_tipo tipo;
     recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
     if(tipo != MSG_OK) {
         log_error(logger,"Kernel Memory no respondió OK en MOV_IN");}
@@ -420,15 +423,18 @@ void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
 
     uint32_t direccion_logica = leer_registro(contexto, DI);
     uint32_t valor = leer_registro(contexto, instruccion->reg1);
-    t_msg_tipo tipo = MSG_MOV_OUT;
-    // avisa a Kernel Memory que se hará una escritura de memoria
-    send(conexion_k_memory, &tipo, sizeof(tipo), 0);
+    
+    // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
+    t_paquete* paquete = paquete_create(MSG_MOV_OUT); //Despues entraran mas datos al paquete
+    paquete_enviar(paquete, conexion_k_memory);
+    paquete_destroy(paquete);
     // envía la dirección lógica donde escribir
     //send(conexion_k_memory, &direccion_logica, sizeof(uint32_t), 0);
     // envía el valor que debe guardarse en memoria
     //send(conexion_k_memory, &valor, sizeof(uint32_t), 0);
 
     //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
+    t_msg_tipo tipo;
     recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
     if(tipo != MSG_OK) {
         log_error(logger,"Kernel Memory no respondió OK en MOV_IN");}
@@ -445,9 +451,11 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
     uint32_t direccion_destino = leer_registro(contexto, DI);
     uint32_t tamanio = leer_registro(contexto, instruccion->reg1);
 
-    t_msg_tipo tipo = MSG_COPY_MEM;
-    // avisa a Kernel Memory que se hará una copia de memoria
-    send(conexion_k_memory, &tipo, sizeof(tipo), 0); /*
+    // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
+    t_paquete* paquete = paquete_create(MSG_COPY_MEM); //Despues entraran mas datos al paquete
+    paquete_enviar(paquete, conexion_k_memory);
+    paquete_destroy(paquete); 
+    /*
     // envía la dirección lógica origen
     send(conexion_k_memory, &direccion_origen, sizeof(uint32_t), 0);
     // envía la dirección lógica destino
@@ -456,6 +464,7 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
     send(conexion_k_memory, &tamanio, sizeof(uint32_t), 0); */
 
     //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
+    t_msg_tipo tipo;
     recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
     if(tipo != MSG_OK) {
         log_error(logger,"Kernel Memory no respondió OK en COPY_MEM");}
@@ -559,17 +568,23 @@ bool check_interrupt(t_contexto_ejecucion* contexto) {
 }
 
 void enviar_contexto_a_memory(t_contexto_ejecucion* contexto) {
-    t_msg_tipo tipo = MSG_ACTUALIZAR_CONTEXTO;
 
-    send(conexion_k_memory, &tipo, sizeof(t_msg_tipo), 0);
-    send(conexion_k_memory, &(contexto->pid), sizeof(uint32_t), 0);
-    send(conexion_k_memory, &(contexto->registros), sizeof(t_registros_cpu), 0);
+    t_paquete* paquete = paquete_create(MSG_ACTUALIZAR_CONTEXTO);
+
+    buffer_add_uint32(paquete->buffer, contexto->pid);
+    paquete_enviar(paquete, conexion_k_memory);
+    
+    /*Adjuntar contexto en el paquete*/
+    paquete_destroy(paquete);
 
     t_msg_tipo respuesta;
     recv(conexion_k_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
 
     if (respuesta != MSG_OK) {
         log_error(logger, "Kernel Memory no confirmó actualización de contexto");
+    }
+    else{
+        log_info(logger, "Kernel Memory confirmo actualizacion de contexto");
     }
 }
 

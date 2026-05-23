@@ -36,19 +36,19 @@ void* atender_clientes_km(void* arg) {
                     // El KS envia mensaje en paquete: [pid (uint32) | largo_path (uint32) | path]
                     // paquete_recibir lee el tamaño del buffer y el contenido de una sola vez
                     uint32_t size;
-recv(fd_cliente, &size, sizeof(uint32_t), MSG_WAITALL);
+                    recv(fd_cliente, &size, sizeof(uint32_t), MSG_WAITALL);
 
-t_buffer* buffer = buffer_create(size);
+                    t_buffer* buffer = buffer_create(size);
 
-recv(fd_cliente, buffer->stream, size, MSG_WAITALL);
+                    recv(fd_cliente, buffer->stream, size, MSG_WAITALL);
 
-uint32_t pid = buffer_read_uint32(buffer);
-char* path = buffer_read_string(buffer);
+                    uint32_t pid = buffer_read_uint32(buffer);
+                    char* path = buffer_read_string(buffer);
 
-log_info(logger, "PID RECIBIDO CREAR_PROCESO: %u", pid);
-log_info(logger, "PATH RECIBIDO: %s", path);
+                    log_info(logger, "PID RECIBIDO CREAR_PROCESO: %u", pid);
+                    log_info(logger, "PATH RECIBIDO: %s", path);
 
-buffer_destroy(buffer);
+                    buffer_destroy(buffer);
 
                     km_crear_proceso(pid, path);
                     free(path);
@@ -75,17 +75,18 @@ buffer_destroy(buffer);
             log_info(logger, "## CPU %d Conectada - FD: %d",id_cpu, fd_cliente);
 
             t_msg_tipo tipo;
-            while (1)
-{
-    t_paquete* paquete = paquete_recibir(fd_cliente);
-    
-    if (paquete == NULL) {
-    log_warning(logger, "CPU desconectada - FD: %d", fd_cliente);
-    break;
-}
 
-    t_msg_tipo tipo = paquete->codigo_operacion;
-                if (tipo == MSG_FETCH_INSTRUCCION) {
+            while (1){
+                t_paquete* paquete = paquete_recibir(fd_cliente);
+    
+                if (paquete == NULL) {
+                    log_warning(logger, "CPU desconectada - FD: %d", fd_cliente);
+                    break;
+                }
+                
+                t_msg_tipo tipo = paquete->codigo_operacion;
+
+                 if (tipo == MSG_FETCH_INSTRUCCION) {
                      // La CPU envia en paquete: [pid (uint32) | pc (uint32)]
                     
                     uint32_t pid = buffer_read_uint32(paquete->buffer);
@@ -107,26 +108,26 @@ buffer_destroy(buffer);
                         uint32_t largo = 0;
                         send(fd_cliente, &largo, sizeof(uint32_t), 0); 
                     }
-                } else if (tipo == MSG_ACTUALIZAR_CONTEXTO) {
-                    uint32_t pid;
+
+                } else if (tipo == MSG_ACTUALIZAR_CONTEXTO) {/*
+                    
                     t_registros_cpu registros;
-
-                    if (recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL) <= 0) {
-                        log_error(logger, "Error recibiendo PID para actualizar contexto");
-                        break;
-                    }
-
+                    
                     if (recv(fd_cliente, &registros, sizeof(t_registros_cpu), MSG_WAITALL) <= 0) {
                         log_error(logger, "Error recibiendo registros para actualizar contexto");
                         break;
-                    }
-
+                    }*/
+                    uint32_t pid = buffer_read_uint32(paquete->buffer);
+                    paquete_destroy(paquete);
+                    //Por el momento, solo enviara un mensaje MSG_OK
                     log_info(logger, "## PID: %d - Contexto actualizado", pid);
 
                     t_msg_tipo ok = MSG_OK;
                     send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
                 } else {
-                    // Respondemos OK a cualquier otra cosa por ahora
+                    // Para MOV_IN. MOV_OUT, COPY_MEM respondemos MSG_OK de momento
+                    paquete_destroy(paquete);
+                    log_info(logger, "## Mensaje de lectura/escritura recibido: %d", tipo);
                     t_msg_tipo ok = MSG_OK;
                     send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
                 }   

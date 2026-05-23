@@ -69,7 +69,11 @@ t_paquete* paquete_create(t_msg_tipo codigo) {
 }
 
 void paquete_destroy(t_paquete* paquete) {
-    buffer_destroy(paquete->buffer);
+    if(paquete->buffer != NULL){
+        buffer_destroy(paquete->buffer);}
+    else{
+        //NADA
+    }
     free(paquete);
 }
 
@@ -109,15 +113,25 @@ t_paquete* paquete_recibir(int fd) {
     }
 
     paquete->buffer->offset = 0;
-    paquete->buffer->stream = malloc(paquete->buffer->size);
-    bytes = recv(fd, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+    if(paquete->buffer->size > 0) {
 
-    if(bytes <= 0) {
-        free(paquete->buffer->stream);
-        free(paquete->buffer);
-        free(paquete);
-        return NULL;
+        paquete->buffer->stream = malloc(paquete->buffer->size);
+
+        bytes = recv(fd, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+
+        if(bytes <= 0) {
+            free(paquete->buffer->stream);
+            free(paquete->buffer);
+            free(paquete);
+            return NULL;
+        }
+
+    } else {
+
+        paquete->buffer->stream = NULL;
     }
+
+    return paquete;
 
     return paquete;
 }
