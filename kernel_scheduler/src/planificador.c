@@ -329,7 +329,16 @@ void bloquear_proceso(t_proceso* proceso) {
 }
 
 void desbloquear_proceso(t_proceso* proceso) {
+
+    pthread_mutex_lock(&mutex_block);
+    list_remove_element(lista_block, proceso);
+    pthread_mutex_unlock(&mutex_block);
+
     proceso_transicion(proceso, READY);
+
+    log_info(logger, "## (%d) finalizó IO y pasa a READY", proceso->pid);
+
+    pthread_mutex_lock(&mutex_ready);
 
     pthread_mutex_lock(&mutex_ready);
     if (algoritmo_activo == CMN) {

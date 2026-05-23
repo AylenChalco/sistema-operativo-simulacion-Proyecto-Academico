@@ -120,12 +120,29 @@ void conexiones_destroy() {
     list_destroy_and_destroy_elements(ios_conectadas, free);
 }
 
+static void remover_cpu(int fd_cpu) {
+    pthread_mutex_lock(&mutex_cpus);
+
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+
+        if (cpu->fd == fd_cpu) {
+            list_remove(cpus_conectadas, i);
+            free(cpu);
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_cpus);
+}
+
 void atender_cpu(int fd_cliente, uint32_t id_cpu) {
     while (1) {
         t_msg_codigo op;
         int bytes = recv(fd_cliente, &op, sizeof(t_msg_codigo), MSG_WAITALL);
         if (bytes <= 0) {
             log_info(logger, "## CPU %d desconectada", id_cpu);
+            remover_cpu(fd_cliente);
             return;
         }
 
@@ -134,16 +151,16 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
             // [string path][uint32 prioridad]
             case MSG_INIT_PROC: {
                 uint32_t size;
-recv(fd_cliente, &size, sizeof(uint32_t), MSG_WAITALL);
+                recv(fd_cliente, &size, sizeof(uint32_t), MSG_WAITALL);
 
-t_buffer* buffer = buffer_create(size);
+                t_buffer* buffer = buffer_create(size);
 
-recv(fd_cliente, buffer->stream, size, MSG_WAITALL);
+                recv(fd_cliente, buffer->stream, size, MSG_WAITALL);
 
-char* path = buffer_read_string(buffer);
-uint32_t prioridad = buffer_read_uint32(buffer);
+                char* path = buffer_read_string(buffer);
+                uint32_t prioridad = buffer_read_uint32(buffer);
 
-buffer_destroy(buffer);
+                buffer_destroy(buffer);
 
                 t_proceso* nuevo = proceso_crear(prioridad, path);
                 log_info(logger, "## (%d) - Solicitó syscall: INIT_PROC", nuevo->pid);

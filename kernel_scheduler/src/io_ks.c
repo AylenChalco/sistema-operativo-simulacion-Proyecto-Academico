@@ -112,25 +112,48 @@ int enviar_sleep_a_io(uint32_t pid, uint32_t tiempo_ms) {
 }
 
 int enviar_stdout_a_io(uint32_t pid, uint32_t dir_logica, uint32_t tamano) {
+    (void) dir_logica; //no es necesario para checkpoint 2
+
     int fd_io = obtener_fd_io(IO_STDOUT);
+
     if (fd_io < 0) {
         log_error(logger, "No hay IO de tipo STDOUT conectada");
         return -1;
     }
 
-    if (enviar_codigo(fd_io, MSG_IO_STDOUT) < 0 ||
-        enviar_uint32(fd_io, pid) < 0 ||
-        enviar_uint32(fd_io, dir_logica) < 0 ||
-        enviar_uint32(fd_io, tamano) < 0) {
-        log_error(logger, "No se pudo enviar la peticion STDOUT a IO");
+    char* contenido = calloc(tamano + 1, sizeof(char));
+
+    if (contenido == NULL) {
+        log_error(logger, "No se pudo reservar memoria para contenido STDOUT");
         return -1;
     }
 
-    return 0;
+    const char* mock = "STDOUT_MOCK";
+    uint32_t largo_mock = strlen(mock);
+    uint32_t a_copiar = tamano < largo_mock ? tamano : largo_mock;
+
+    memcpy(contenido, mock, a_copiar);
+
+    int resultado = 0;
+
+    if (enviar_codigo(fd_io, MSG_IO_STDOUT) < 0 ||
+        enviar_uint32(fd_io, pid) < 0 ||
+        enviar_uint32(fd_io, tamano) < 0 ||
+        enviar_todo(fd_io, contenido, tamano) < 0) {
+        log_error(logger, "No se pudo enviar la peticion STDOUT a IO");
+        resultado = -1;
+    }
+
+    free(contenido);
+
+    return resultado;
 }
 
 int enviar_stdin_a_io(uint32_t pid, uint32_t dir_logica, uint32_t tamano) {
+    (void) dir_logica;
+
     int fd_io = obtener_fd_io(IO_STDIN);
+
     if (fd_io < 0) {
         log_error(logger, "No hay IO de tipo STDIN conectada");
         return -1;
@@ -138,7 +161,6 @@ int enviar_stdin_a_io(uint32_t pid, uint32_t dir_logica, uint32_t tamano) {
 
     if (enviar_codigo(fd_io, MSG_IO_STDIN) < 0 ||
         enviar_uint32(fd_io, pid) < 0 ||
-        enviar_uint32(fd_io, dir_logica) < 0 ||
         enviar_uint32(fd_io, tamano) < 0) {
         log_error(logger, "No se pudo enviar la peticion STDIN a IO");
         return -1;
@@ -177,12 +199,44 @@ void atender_io(int fd_cliente, t_io_tipo tipo) {
             // [uint32 pid]
             case MSG_IO_FIN: {
                 uint32_t pid;
-                recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+                if (recibir_uint32(fd_cliente, &pid) < 0) {
+                    log_error(logger, "No se pudo recibir PID de fin de IO");
+                    return;
+                }
+
+                if (tipo == IO_STDIN) {
+                    uint32_t tamano;
+
+                    if (recibir_uint32(fd_cliente, &tamano) < 0) {
+                        log_error(logger, "No se pudo recibir tamanio de STDIN");
+                        return;
+                    }
+
+                    char* contenido = malloc(tamano);
+
+                    if (contenido == NULL) {
+                        log_error(logger, "No se pudo reservar memoria para resultado STDIN");
+                        return;
+                    }
+
+                    if (recibir_todo(fd_cliente, contenido, tamano) < 0) {
+                        log_error(logger, "No se pudo recibir contenido de STDIN");
+                        free(contenido);
+                        return;
+                    }
+
+                    // Para checkpoint 2 solo consumimos el contenido.
+                    // En checkpoint 3, aca deberia enviarse a Kernel Memory para escribirlo.
+                    free(contenido);
+                }
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
+
                 if (proceso != NULL) {
                     desbloquear_proceso(proceso);
                 }
+
                 break;
             }
 

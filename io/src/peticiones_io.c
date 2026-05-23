@@ -4,16 +4,47 @@ static int recibir_uint32(uint32_t* valor) {
     return recv(fd_kernel_scheduler, valor, sizeof(uint32_t), MSG_WAITALL) > 0 ? 0 : -1;
 }
 
-static int enviar_fin_io(uint32_t pid) { //Notifica a K.S. que la petición IO finalizó
+static int enviar_todo(int fd, void* datos, size_t tamanio) {
+    size_t enviados = 0;
+    char* buffer = datos;
+
+    while (enviados < tamanio) {
+        ssize_t bytes = send(fd, buffer + enviados, tamanio - enviados, 0);
+
+        if (bytes <= 0) {
+            return -1;
+        }
+
+        enviados += bytes;
+    }
+
+    return 0;
+}
+
+static int enviar_uint32(uint32_t valor) {
+    return enviar_todo(fd_kernel_scheduler, &valor, sizeof(uint32_t));
+}
+
+static int enviar_fin_io(uint32_t pid) {
     t_msg_tipo mensaje = MSG_IO_FIN;
 
-    if (send(fd_kernel_scheduler, &mensaje, sizeof(t_msg_tipo), 0) <= 0) {
+    if (enviar_todo(fd_kernel_scheduler, &mensaje, sizeof(t_msg_tipo)) < 0 ||
+        enviar_uint32(pid) < 0) {
         log_error(logger, "No se pudo enviar fin de IO al Kernel Scheduler");
         return -1;
     }
 
-    if (send(fd_kernel_scheduler, &pid, sizeof(uint32_t), 0) <= 0) {
-        log_error(logger, "No se pudo enviar PID de fin de IO al Kernel Scheduler");
+    return 0;
+}
+
+static int enviar_fin_stdin(uint32_t pid, uint32_t cantidad, char* contenido) {
+    t_msg_tipo mensaje = MSG_IO_FIN;
+
+    if (enviar_todo(fd_kernel_scheduler, &mensaje, sizeof(t_msg_tipo)) < 0 ||
+        enviar_uint32(pid) < 0 ||
+        enviar_uint32(cantidad) < 0 ||
+        enviar_todo(fd_kernel_scheduler, contenido, cantidad) < 0) {
+        log_error(logger, "No se pudo enviar resultado de STDIN al Kernel Scheduler");
         return -1;
     }
 
@@ -51,15 +82,11 @@ static int atender_stdin(void) {
         return -1;
     }
 
-    if (send(fd_kernel_scheduler, buffer_leido, cantidad, 0) <= 0) {
-        log_error(logger, "No se pudo enviar el contenido leido al Kernel Scheduler");
-        free(buffer_leido);
-        return -1;
-    }
+    int resultado = enviar_fin_stdin(pid, cantidad, buffer_leido);
 
     free(buffer_leido);
 
-    return enviar_fin_io(pid);
+    return resultado;
 }
 
 static int atender_stdout(void) {
