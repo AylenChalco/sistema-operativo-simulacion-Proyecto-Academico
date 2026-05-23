@@ -208,6 +208,9 @@ t_registro_handler convertir_registro(char* registro) {
     if(strcmp(registro, "DI") == 0)
         return DI;
     
+    if(strcmp(registro, "MUTEX_1") == 0)
+        return MUTEX_1;
+    
     else{
         log_error(logger, "Registro desconocido");
         return -1;

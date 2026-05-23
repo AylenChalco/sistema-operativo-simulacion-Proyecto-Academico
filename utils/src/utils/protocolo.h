@@ -95,6 +95,7 @@ typedef enum{
     EDX,
     SI,
     DI,
+    MUTEX_1,
 } t_registro_handler;
 
 typedef struct {

@@ -2,6 +2,10 @@
 #include "decode_cpu.h"
 
 #define MOTIVO_FIN_QUANTUM 1
+#define MAX_PID_CACHE 1024
+
+static bool contexto_guardado[MAX_PID_CACHE] = { false };
+static t_registros_cpu registros_guardados[MAX_PID_CACHE];
 
 void ejecutar_ciclo_cpu() {
 
@@ -65,9 +69,17 @@ void ejecutar_ciclo_cpu() {
                 
                  //Mientras no ese implementado MSG_SOLICITUD_CONTEXTO, usar esto
                 contexto = hardcodear_contexto_de_prueba(pid_recibido);
+
+                if (pid_recibido < MAX_PID_CACHE && contexto_guardado[pid_recibido]) {
+                    contexto.registros = registros_guardados[pid_recibido];
+                }
                 //---------------------------------------------------------------//
 
                 ejecutar_proceso(&contexto);
+                if (contexto.pid < MAX_PID_CACHE) {
+                    registros_guardados[contexto.pid] = contexto.registros;
+                    contexto_guardado[contexto.pid] = true;
+                }
 
                 log_info(logger, "## PID: %d - Finalizó ejecución en CPU", contexto.pid);
 
@@ -474,39 +486,96 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
 }
 
+
 bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     t_msg_tipo tipo;
 
     switch(instruccion->opcode) {
 
-        case SLEEP:
-            tipo = MSG_IO_SLEEP;
-            break;
+        case SLEEP: {
+            t_paquete* paquete = paquete_create(MSG_IO_SLEEP);
 
-        case STDIN:
-            tipo = MSG_IO_STDIN;
-            break;
+            buffer_add_uint32(paquete->buffer, contexto->pid);
+            buffer_add_uint32(paquete->buffer, instruccion->valor1);
 
-        case STDOUT:
-            tipo = MSG_IO_STDOUT;
-            break;
+            paquete_enviar(paquete, conexion_k_scheduler);
+            paquete_destroy(paquete);
 
-        case MEM_ALLOC:
+            log_info(logger,
+                     "Syscall SLEEP enviada al Kernel Scheduler - PID: %u - Tiempo: %u ms",
+                     contexto->pid,
+                     instruccion->valor1);
+
+            return false;
+        }
+
+        case STDIN: {
+            uint32_t dir_logica = leer_registro(contexto, instruccion->reg1);
+            uint32_t tamanio = leer_registro(contexto, instruccion->reg2);
+
+            t_paquete* paquete = paquete_create(MSG_IO_STDIN);
+
+            buffer_add_uint32(paquete->buffer, contexto->pid);
+            buffer_add_uint32(paquete->buffer, dir_logica);
+            buffer_add_uint32(paquete->buffer, tamanio);
+
+            paquete_enviar(paquete, conexion_k_scheduler);
+            paquete_destroy(paquete);
+
+            log_info(logger,
+                    "Syscall STDIN enviada al Kernel Scheduler - PID: %u - Dir: %u - Tamaño: %u",
+                    contexto->pid,
+                    dir_logica,
+                    tamanio);
+
+            return false;
+        }
+
+        case STDOUT: {
+            uint32_t dir_logica = leer_registro(contexto, instruccion->reg1);
+            uint32_t tamanio = leer_registro(contexto, instruccion->reg2);
+
+            t_paquete* paquete = paquete_create(MSG_IO_STDOUT);
+
+            buffer_add_uint32(paquete->buffer, contexto->pid);
+            buffer_add_uint32(paquete->buffer, dir_logica);
+            buffer_add_uint32(paquete->buffer, tamanio);
+
+            paquete_enviar(paquete, conexion_k_scheduler);
+            paquete_destroy(paquete);
+
+            log_info(logger,
+                    "Syscall STDOUT enviada al Kernel Scheduler - PID: %u - Dir: %u - Tamaño: %u",
+                    contexto->pid,
+                    dir_logica,
+                    tamanio);
+
+            return false;
+        }
+
+        case MEM_ALLOC: {
             tipo = MSG_MEM_ALLOC;
             break;
-
-        case MEM_FREE:
+        }
+        case MEM_FREE: {
             tipo = MSG_MEM_FREE;
             break;
-
+        }
         case MUTEX_CREATE:
         case MUTEX_LOCK:
         case MUTEX_UNLOCK:
         case INIT_PROC:
-        case EXIT:
-            tipo = MSG_EXIT;
-            break;
+        case EXIT: {
+            t_msg_tipo tipo = MSG_EXIT;
+
+            send(conexion_k_scheduler, &tipo, sizeof(tipo), 0);
+            send(conexion_k_scheduler, &(contexto->pid), sizeof(uint32_t), 0);
+
+            log_info(logger, "Syscall EXIT enviada al Kernel Scheduler - PID: %u", contexto->pid);
+
+            return false;
+        }
 
         default:
             log_error(logger, "Syscall desconocida");
@@ -528,6 +597,7 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
 
     return false; 
 }
+
 
 bool check_interrupt(t_contexto_ejecucion* contexto) {
     t_msg_tipo tipo;

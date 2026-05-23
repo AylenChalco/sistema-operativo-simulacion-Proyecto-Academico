@@ -329,9 +329,15 @@ void bloquear_proceso(t_proceso* proceso) {
 }
 
 void desbloquear_proceso(t_proceso* proceso) {
+
+    pthread_mutex_lock(&mutex_block);
+    list_remove_element(lista_block, proceso);
+    pthread_mutex_unlock(&mutex_block);
+
     proceso_transicion(proceso, READY);
 
     pthread_mutex_lock(&mutex_ready);
+
     if (algoritmo_activo == CMN) {
         t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
         queue_push(cola, proceso);
