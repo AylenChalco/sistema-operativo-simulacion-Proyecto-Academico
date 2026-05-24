@@ -148,6 +148,7 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         if (es_syscall(instruccion_decodeada.opcode)) {
             ejecutando = false;
         } else if (check_interrupt(contexto)) {
+            log_warning(logger, "Cerrando ejecucion de proceso");
             ejecutando = false;
         }
         
@@ -624,17 +625,22 @@ bool check_interrupt(t_contexto_ejecucion* contexto) {
     }
     log_info(logger, "Tipo recibido en interrupt: %d", tipo);
 
-    if (tipo != MSG_INTERRUPCION) {
+    if (tipo == MSG_INTERRUPCION) {
+        log_warning(logger, "## Interrupción recibida");
+        enviar_contexto_a_memory(contexto);
+        avisar_interrupcion_a_scheduler(contexto->pid, MOTIVO_FIN_QUANTUM);
+        return true;
+        
+    }
+
+    else{
         log_warning(logger, "Mensaje inesperado durante check_interrupt: %d", tipo);
         return false;
     }
 
-    log_info(logger, "## Interrupción recibida");
+    
 
-    enviar_contexto_a_memory(contexto);
-    avisar_interrupcion_a_scheduler(contexto->pid, MOTIVO_FIN_QUANTUM);
-
-    return true;
+   
 }
 
 void enviar_contexto_a_memory(t_contexto_ejecucion* contexto) {
