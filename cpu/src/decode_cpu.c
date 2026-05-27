@@ -12,9 +12,9 @@ t_instruccion decode(char* linea){
     instru_aux.valor2 = 0;
 
     char** partes = string_split(linea," ");
-    int i;
+    
     //Para testear decode
-    /*
+    /*int i;
     for(i = 0; partes[i] != NULL; i++) {
         log_info(logger, "%s", partes[i]);     
     }*/
