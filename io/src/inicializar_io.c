@@ -1,5 +1,4 @@
 #include "inicializar_io.h"
-#include "conexiones_io.h"
 
 char* log_level_str = NULL;
 char* ip_kernel_scheduler = NULL;

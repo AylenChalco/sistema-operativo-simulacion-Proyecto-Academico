@@ -1,6 +1,5 @@
 #include "conexiones_ks.h"
 #include "io_ks.h"
-#include <utils/serializacion.h>
 #include "planificador.h"
 #include "mutex.h"
 

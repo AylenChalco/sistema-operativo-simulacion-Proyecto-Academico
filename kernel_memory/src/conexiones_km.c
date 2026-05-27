@@ -1,7 +1,4 @@
 #include "conexiones_km.h"
-#include "instrucciones_km.h"
-#include <utils/serializacion.h>
-
 
 void* atender_clientes_km(void* arg) {
     int fd_cliente = *(int*)arg;
@@ -73,8 +70,6 @@ void* atender_clientes_km(void* arg) {
             }
 
             log_info(logger, "## CPU %d Conectada - FD: %d",id_cpu, fd_cliente);
-
-            t_msg_tipo tipo;
 
             while (1){
                 t_paquete* paquete = paquete_recibir(fd_cliente);

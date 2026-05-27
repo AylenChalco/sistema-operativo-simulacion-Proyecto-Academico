@@ -1,6 +1,4 @@
 #include "kernel_memory.h"
-#include "conexiones_km.h"
-#include "instrucciones_km.h"
 
 int main(int argc, char* argv[]) {
     if (argc < 2) {

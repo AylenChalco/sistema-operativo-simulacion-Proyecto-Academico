@@ -1,8 +1,4 @@
 #include "cpu.h"
-#include "conexiones_cpu.h"
-#include "inicializar_cpu.h"
-#include "comunicaciones_cpu.h"
-#include "ciclo_cpu.h"
 
  t_log* logger;
  t_config* config;

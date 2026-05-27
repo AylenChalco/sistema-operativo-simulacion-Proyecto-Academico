@@ -10,6 +10,7 @@
 #include <commons/config.h>
 #include <utils/sockets.h>
 #include <utils/protocolo.h>
+#include <utils/serializacion.h>
 
 // VARIABLES ARCHIVO CONFIG
 extern char* puerto;

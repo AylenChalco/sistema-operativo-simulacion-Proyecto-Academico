@@ -2,7 +2,6 @@
 #include "planificador.h"
 #include "conexiones_ks.h"
 #include "mutex.h"
-#include <utils/serializacion.h>
 
 //#include "conexiones_ks.c" //Ya se está incluyendo en kernel_scheduler.h con #include "conexiones_ks.h"
 

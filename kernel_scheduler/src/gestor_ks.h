@@ -17,9 +17,12 @@
 #include <sys/socket.h>
 #include <string.h>
 #include <commons/string.h>
+#include <utils/serializacion.h>
+
 
 extern t_log*    logger;
 extern t_config* config;
 extern int fd_kernel_memory;
+
 
 #endif
