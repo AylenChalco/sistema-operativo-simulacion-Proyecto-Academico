@@ -236,7 +236,6 @@ bool es_syscall(t_opcode opcode) {
            opcode == MUTEX_CREATE ||
            opcode == MUTEX_LOCK ||
            opcode == MUTEX_UNLOCK ||
-           opcode == INIT_PROC ||
            opcode == EXIT;
 }
 

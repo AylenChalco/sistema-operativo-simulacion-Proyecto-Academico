@@ -11,24 +11,26 @@ t_instruccion decode(char* linea){
     instru_aux.valor1 = 0;
     instru_aux.valor2 = 0;
 
+    instru_aux.archivo = NULL;
+
     char** partes = string_split(linea," ");
-    
-    //Para testear decode
-    /*int i;
-    for(i = 0; partes[i] != NULL; i++) {
-        log_info(logger, "%s", partes[i]);     
-    }*/
 
     if(partes[0]==NULL || partes[0][0] == '\0'){
         log_info(logger, "Error, cadena vacia");
     }
-
     else{
         instru_aux.opcode = convertir_opcode(partes[0]);
     }
 
-    
-    if(partes[1] !=NULL && es_numero(partes[1])){
+    if(instru_aux.opcode == INIT_PROC){
+        if(partes[1] != NULL){
+            instru_aux.archivo = strdup(partes[1]);                       // path (string)
+        }
+        if(partes[2] != NULL && es_numero(partes[2])){
+            instru_aux.valor1 = (uint32_t) strtoul(partes[2], NULL, 10);  // prioridad
+        }
+    }
+    else if(partes[1] != NULL && es_numero(partes[1])){
         instru_aux.valor1 = (uint32_t) strtoul(partes[1], NULL, 10);
 
         if(partes[2] != NULL && es_numero(partes[2])){
@@ -40,33 +42,24 @@ t_instruccion decode(char* linea){
         else{
             log_error(logger, "Objeto desconocido: Segundo parametro");
         }
-
     }
-
-    else if(partes[1] !=NULL &&es_registro(partes[1])){
-        instru_aux.reg1=convertir_registro(partes[1]);
+    else if(partes[1] != NULL && es_registro(partes[1])){
+        instru_aux.reg1 = convertir_registro(partes[1]);
 
         if(partes[2] != NULL && es_numero(partes[2])){
             instru_aux.valor1 = (uint32_t) strtoul(partes[2], NULL, 10);
-            
         }
-
         else if(partes[2] != NULL && es_registro(partes[2])){
-            instru_aux.reg2=convertir_registro(partes[2]);
-        
+            instru_aux.reg2 = convertir_registro(partes[2]);
         }
-
-        else if (partes[2] == NULL){
+        else if(partes[2] == NULL){
             //No hace nada
         }
-
         else{
             log_info(logger, "Objeto desconocido: Tercer parametro");
-
         }
-
     }
-    else if(partes[1] ==NULL){
+    else if(partes[1] == NULL){
         //No hace nada
     }
 

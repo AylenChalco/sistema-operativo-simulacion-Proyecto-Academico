@@ -33,6 +33,9 @@ bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
         case COPY_MEM:
             ejecutar_copy_mem(instruccion, contexto);
             return true;
+        case INIT_PROC:
+            ejecutar_init_proc(instruccion, contexto);
+            return true;
 
         case SLEEP:
         case STDIN:
@@ -42,7 +45,6 @@ bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
         case MUTEX_CREATE:
         case MUTEX_LOCK:
         case MUTEX_UNLOCK:
-        case INIT_PROC:
         case EXIT:
             return ejecutar_syscall(instruccion, contexto);
 
@@ -243,6 +245,19 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
     }
 }
 
+bool ejecutar_init_proc(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+    t_paquete* paquete = paquete_create(MSG_INIT_PROC);
+    buffer_add_string(paquete->buffer, instruccion->archivo);
+    buffer_add_uint32(paquete->buffer, instruccion->valor1);
+    paquete_enviar(paquete, conexion_k_scheduler);
+    paquete_destroy(paquete);
+
+    log_info(logger, "Syscall INIT_PROC enviada - PID: %u - Archivo: %s",
+             contexto->pid, instruccion->archivo);
+
+    return true;
+}
+
 
 bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
@@ -322,7 +337,6 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
         case MUTEX_CREATE:
         case MUTEX_LOCK:
         case MUTEX_UNLOCK:
-        case INIT_PROC:
         case EXIT: {
             t_msg_tipo tipo = MSG_EXIT;
 

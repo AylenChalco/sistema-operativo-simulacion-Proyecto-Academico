@@ -153,6 +153,7 @@ typedef struct {
     t_registro_handler reg2;
     uint32_t valor1;// inmediato (SET, JNZ)
     uint32_t valor2;  
+    char* archivo;
 
 } t_instruccion;
 

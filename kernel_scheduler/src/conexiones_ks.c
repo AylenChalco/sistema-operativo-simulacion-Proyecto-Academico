@@ -161,8 +161,19 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
                 buffer_destroy(buffer);
 
+                t_proceso* padre = NULL;
+                pthread_mutex_lock(&mutex_exec);
+                    for (int i = 0; i < list_size(lista_exec); i++) {
+                        t_proceso* p = list_get(lista_exec, i);
+                        if (p->fd_cpu == fd_cliente) { padre = p; break; }
+                    }
+                pthread_mutex_unlock(&mutex_exec);
+
+                if (padre != NULL)
+                    log_info(logger, "## (%d) - Solicitó syscall: INIT_PROC", padre->pid);
+
+
                 t_proceso* nuevo = proceso_crear(prioridad, path);
-                log_info(logger, "## (%d) - Solicitó syscall: INIT_PROC", nuevo->pid);
 
                 t_paquete* p_km = paquete_create(MSG_CREAR_PROCESO);
                 buffer_add_uint32(p_km->buffer, nuevo->pid);

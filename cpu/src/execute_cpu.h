@@ -21,6 +21,7 @@ bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
+bool ejecutar_init_proc(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 
 bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto);
 
