@@ -193,7 +193,7 @@ bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     return true;
 }
-
+/*
 void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
@@ -209,8 +209,43 @@ void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto)
     else{
         log_info(logger, "MOV_IN realizado");
     }
+}*/
+
+void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t dir_logica = leer_registro(contexto, SI);
+
+    t_registro registro_destino = obtener_registro(contexto, instruccion->reg1);
+
+    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro_destino.tamanio,TAM_MAX_SEGMENTO);
+
+    if(dir.segmentation_fault) {
+        enviar_seg_fault(contexto);
+        return;
+    }
+
+    t_paquete* paquete = paquete_create(MSG_MOV_IN);
+
+    buffer_add_uint32(paquete->buffer, contexto->pid);
+    buffer_add_uint32(paquete->buffer, dir.direccion_fisica);
+    buffer_add_uint32(paquete->buffer, registro_destino.tamanio);
+
+    paquete_enviar(paquete, conexion_k_memory);
+
+    paquete_destroy(paquete);
+
+    t_paquete* respuesta = paquete_recibir(conexion_k_memory);
+
+    uint32_t valor = buffer_read_uint32(respuesta->buffer);
+
+    escribir_registro(contexto, instruccion->reg1, valor);
+
+    paquete_destroy(respuesta);
+
+    log_info(logger,"PID: %u - Acción: LEER - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
 }
 
+/*
 void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
   
     // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
@@ -226,8 +261,46 @@ void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
     else{
         log_info(logger, "MOV_OUT realizado");
     }
+}*/
+
+void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t dir_logica = leer_registro(contexto, DI);
+
+    t_registro registro = obtener_registro(contexto, instruccion->reg1);
+
+    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro.tamanio,TAM_MAX_SEGMENTO);
+
+    if(dir.segmentation_fault) {
+        enviar_seg_fault(contexto);
+        return;
+    }
+
+    uint32_t valor = leer_registro(contexto, instruccion->reg1);
+
+    t_paquete* paquete = paquete_create(MSG_MOV_OUT);
+
+    buffer_add_uint32(paquete->buffer, contexto->pid);
+    buffer_add_uint32(paquete->buffer, dir.direccion_fisica);
+    buffer_add_uint32(paquete->buffer, registro.tamanio);
+    buffer_add_uint32(paquete->buffer, valor);
+
+    paquete_enviar(paquete, conexion_k_memory);
+
+    paquete_destroy(paquete);
+
+    t_paquete* respuesta = paquete_recibir(conexion_k_memory);
+
+    if(respuesta->codigo_operacion != MSG_OK) {
+        log_error(logger, "Error en MOV_OUT");
+    }
+
+    paquete_destroy(respuesta);
+
+    log_info(logger,"PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
 }
 
+/*
 void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
@@ -243,6 +316,46 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
     else{
         log_info(logger, "COPY_MEM realizado");
     }
+}*/
+
+void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+
+    uint32_t tamanio = leer_registro(contexto, instruccion->reg1);
+
+    uint32_t origen_logico = leer_registro(contexto, SI);
+
+    uint32_t destino_logico = leer_registro(contexto, DI);
+
+    t_direccion_fisica origen = traducir_direccion(contexto,origen_logico,tamanio,TAM_MAX_SEGMENTO);
+
+    t_direccion_fisica destino = traducir_direccion(contexto,destino_logico,tamanio,TAM_MAX_SEGMENTO);
+
+    if(origen.segmentation_fault || destino.segmentation_fault) {
+        enviar_seg_fault(contexto);
+        return;
+    }
+
+    t_paquete* paquete = paquete_create(MSG_COPY_MEM);
+
+    buffer_add_uint32(paquete->buffer, contexto->pid);
+    buffer_add_uint32(paquete->buffer, origen.direccion_fisica);
+    buffer_add_uint32(paquete->buffer, destino.direccion_fisica);
+    buffer_add_uint32(paquete->buffer, tamanio);
+
+    paquete_enviar(paquete, conexion_k_memory);
+
+    paquete_destroy(paquete);
+
+    t_paquete* respuesta = paquete_recibir(conexion_k_memory);
+
+    if(respuesta->codigo_operacion != MSG_OK) {
+        log_error(logger, "Error en COPY_MEM");
+    }
+
+    paquete_destroy(respuesta);
+
+    log_info(logger,"PID: %u - COPY_MEM - Origen: %u - Destino: %u - Tamaño: %u",
+            contexto->pid,origen.direccion_fisica,destino.direccion_fisica,tamanio);
 }
 
 bool ejecutar_init_proc(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {

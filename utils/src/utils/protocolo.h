@@ -164,8 +164,9 @@ typedef struct {
 } t_segmento;
 
 typedef struct{
-        uint32_t base;
-        uint32_t desplazamiento;
+        //uint32_t base;
+        //uint32_t desplazamiento;
+        uint32_t direccion_fisica;
         bool segmentation_fault;
     } t_direccion_fisica;
 

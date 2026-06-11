@@ -2,6 +2,7 @@
 #define EXECUTE_CPU_H
 
 #include "gestor_cpu.h"
+#include "mmu_cpu.h"
 
 /* execute */
 bool execute(t_instruccion* instruccion, t_contexto_ejecucion* contexto);

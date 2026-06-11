@@ -119,13 +119,89 @@ void* atender_clientes_km(void* arg) {
 
                     t_msg_tipo ok = MSG_OK;
                     send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
-                } else {
+                } /*else {
                     // Para MOV_IN. MOV_OUT, COPY_MEM respondemos MSG_OK de momento
                     paquete_destroy(paquete);
                     log_info(logger, "## Mensaje de lectura/escritura recibido: %d", tipo);
                     t_msg_tipo ok = MSG_OK;
                     send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
-                }   
+                }   */
+                
+                //agrego para probar syscalls
+                else if(tipo == MSG_MOV_OUT) {
+
+                    uint32_t pid = buffer_read_uint32(paquete->buffer);
+                    uint32_t direccion = buffer_read_uint32(paquete->buffer);
+                    uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+                    uint32_t valor = buffer_read_uint32(paquete->buffer);
+
+                    log_info(logger,
+                        "MOV_OUT recibido - PID:%u DIR:%u TAM:%u VALOR:%u",
+                        pid,
+                        direccion,
+                        tamanio,
+                        valor);
+
+                    paquete_destroy(paquete);
+
+                    t_paquete* respuesta = paquete_create(MSG_OK);
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
+                }
+                else if(tipo == MSG_MOV_IN) {
+
+                    uint32_t pid = buffer_read_uint32(paquete->buffer);
+                    uint32_t direccion = buffer_read_uint32(paquete->buffer);
+                    uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+
+                    log_info(logger,
+                        "MOV_IN recibido - PID:%u DIR:%u TAM:%u",
+                        pid,
+                        direccion,
+                        tamanio);
+
+                    paquete_destroy(paquete);
+
+                    t_paquete* respuesta = paquete_create(MSG_OK);
+
+                    uint32_t valor_prueba = 777;
+
+                    buffer_add_uint32(respuesta->buffer, valor_prueba);
+
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
+                }
+
+                else if(tipo == MSG_COPY_MEM) {
+
+                    uint32_t pid = buffer_read_uint32(paquete->buffer);
+                    uint32_t origen = buffer_read_uint32(paquete->buffer);
+                    uint32_t destino = buffer_read_uint32(paquete->buffer);
+                    uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+
+                    log_info(logger,
+                        "COPY_MEM recibido - PID:%u ORIG:%u DEST:%u TAM:%u",
+                        pid,
+                        origen,
+                        destino,
+                        tamanio);
+
+                    paquete_destroy(paquete);
+
+                    t_paquete* respuesta = paquete_create(MSG_OK);
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
+                }
+                else if(tipo == MSG_SEG_FAULT) {
+
+                    uint32_t pid = buffer_read_uint32(paquete->buffer);
+
+                    log_error(logger,
+                        "SEG_FAULT recibido para PID %u",
+                        pid);
+
+                    paquete_destroy(paquete);
+                }
                          
             }
 

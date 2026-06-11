@@ -261,6 +261,24 @@ t_contexto_ejecucion hardcodear_contexto_de_prueba(uint32_t pid_recibido){
 
     contexto.tabla_segmentos = list_create();
 
+    t_segmento* s0 = malloc(sizeof(t_segmento));
+    s0->id = 0;
+    s0->base = 0;
+    s0->limite = 100;
+    list_add(contexto.tabla_segmentos, s0);
+
+    t_segmento* s1 = malloc(sizeof(t_segmento));
+    s1->id = 1;
+    s1->base = 100;
+    s1->limite = 100;
+    list_add(contexto.tabla_segmentos, s1);
+
+    t_segmento* s2 = malloc(sizeof(t_segmento));
+    s2->id = 2;
+    s2->base = 200;
+    s2->limite = 50;
+    list_add(contexto.tabla_segmentos, s2);
+    
     return contexto;
 
 }
