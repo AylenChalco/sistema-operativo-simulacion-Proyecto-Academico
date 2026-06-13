@@ -235,6 +235,8 @@ void atender_io(int fd_cliente, t_io_tipo tipo) {
 
                 if (proceso != NULL) {
                     desbloquear_proceso(proceso);
+                    // log obligatorio
+                    log_info(logger, "## (%d) finalizó IO y pasa a READY", proceso->pid);
                 }
 
                 break;

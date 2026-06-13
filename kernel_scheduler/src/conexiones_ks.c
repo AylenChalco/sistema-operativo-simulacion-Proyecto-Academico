@@ -351,6 +351,9 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
                 log_info(logger, "## (%d) - Solicitó syscall: MEM_ALLOC", pid);
 
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                bloquear_proceso(proceso);
+
                 t_paquete* p_km = paquete_create(MSG_MEM_ALLOC);
                 buffer_add_uint32(p_km->buffer, pid);
                 buffer_add_uint32(p_km->buffer, id_seg);
@@ -375,6 +378,9 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 uint32_t id_seg = buffer_read_uint32(buffer);
 
                 log_info(logger, "## (%d) - Solicitó syscall: MEM_FREE", pid);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+                bloquear_proceso(proceso);
 
                 t_paquete* p_km = paquete_create(MSG_MEM_FREE);
                 buffer_add_uint32(p_km->buffer, pid);
@@ -481,10 +487,51 @@ void* atender_km(void* arg) {
                 send(fd_kernel_memory, &respuesta, sizeof(t_msg_tipo), 0);
                 break;
             }
+
+            case MSG_MEM_ALLOC:
+            case MSG_MEM_FREE: {
+                t_buffer* buffer = buffer_recibir(fd_kernel_memory);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir la respuesta de Kernel Memory");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                uint32_t resultado = buffer_read_uint32(buffer);
+
+                buffer_destroy(buffer);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+
+                if (proceso == NULL) {
+                    log_error(logger, "No se encontró el proceso %u al recibir la respuesta de Kernel Memory", pid);
+                    break;
+                }
+
+                const char* operacion =
+                    op == MSG_MEM_ALLOC ? "MEM_ALLOC" : "MEM_FREE";
+
+                if (resultado == 1) {
+                    log_info(logger, "## (%u) - Operación %s finalizada correctamente", pid, operacion);
+
+                    desbloquear_proceso(proceso);
+                } else {
+                    log_warning(logger, "## (%u) - Kernel Memory rechazó la operación %s", pid, operacion);
+
+                    /* 
+                    El tratamiento definitivo de MEM_ALLOC rechazado dependerá de la administración 
+                    de memoria disponible. Por ahora el proceso permanece bloqueado.
+                    */
+                }
+
+                break;
+            }
+
             case MSG_OK: {
             // No pasa naranja
                 break;
-}
+            }
 
             // KM confirma fin de compactación
             case MSG_FIN_COMPACTACION: {

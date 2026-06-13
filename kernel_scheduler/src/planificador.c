@@ -346,9 +346,6 @@ void desbloquear_proceso(t_proceso* proceso) {
     }
     pthread_mutex_unlock(&mutex_ready);
 
-    // log obligatorio
-    log_info(logger, "## (%d) finalizó IO y pasa a READY", proceso->pid);
-
     // despertar al corto plazo
     pthread_mutex_lock(&mutex_cond_ready);
     pthread_cond_signal(&cond_ready);

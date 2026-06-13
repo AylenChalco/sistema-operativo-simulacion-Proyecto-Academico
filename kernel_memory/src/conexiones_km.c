@@ -70,8 +70,13 @@ void* atender_clientes_km(void* arg) {
 
                     buffer_destroy(buffer);
 
-                    t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
-                    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+                    t_paquete* respuesta = paquete_create(MSG_MEM_ALLOC);
+
+                    buffer_add_uint32(respuesta->buffer, pid);
+                    buffer_add_uint32(respuesta->buffer, ok ? 1 : 0);
+
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
                     
                 } else if (tipo == MSG_MEM_FREE) {
                     t_buffer* buffer = buffer_recibir(fd_cliente);
@@ -88,8 +93,13 @@ void* atender_clientes_km(void* arg) {
 
                     buffer_destroy(buffer);
 
-                    t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
-                    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+                    t_paquete* respuesta = paquete_create(MSG_MEM_FREE);
+
+                    buffer_add_uint32(respuesta->buffer, pid);
+                    buffer_add_uint32(respuesta->buffer, ok ? 1 : 0);
+
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
                 }
             }
           

@@ -13,7 +13,7 @@ void km_init() {
     lista_huecos_libres = list_create();
 }
 
-static bool _match_pid;  // variable auxiliar para el pid a buscar
+static uint32_t _match_pid;  // variable auxiliar para el pid a buscar
 // Busco un proceso por PID — uso interno
 static bool _match_proceso(void* e) {
     return ((t_proceso_km*)e)->pid == _match_pid;
@@ -159,17 +159,21 @@ char* km_get_instruccion(uint32_t pid, uint32_t pc) {
 void km_agregar_memoria(uint32_t tamanio) {
     pthread_mutex_lock(&mutex_memoria_usuario);
 
+    uint32_t base_nueva = memoria_total;
+
     t_hueco_libre* hueco = malloc(sizeof(t_hueco_libre));
-    hueco->base = memoria_total;
+    hueco->base = base_nueva;
     hueco->tamanio = tamanio;
 
     list_add(lista_huecos_libres, hueco);
 
     memoria_total += tamanio;
 
+    unir_huecos_contiguos();
+
     pthread_mutex_unlock(&mutex_memoria_usuario);
 
-    log_info(logger, "Nuevo hueco libre agregado - Base: %u - Tamaño: %u", hueco->base, hueco->tamanio);
+    log_info(logger, "Nuevo hueco libre agregado - Base: %u - Tamaño: %u", base_nueva, tamanio);
 }
 
 uint32_t km_memoria_libre(void) {
