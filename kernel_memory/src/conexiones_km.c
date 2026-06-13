@@ -27,7 +27,7 @@ void* atender_clientes_km(void* arg) {
             while (recv(fd_cliente, &tipo,sizeof(t_msg_tipo), MSG_WAITALL) > 0) {
             // LE RESPONDO A KS CUANTA MEMORIA TENGO LIBRE
                 if (tipo == MSG_CONSULTAR_MEMORIA_LIBRE) {
-                        uint32_t memoria_libre = 999999; // POR AHORA PARA EL CHECK 2 ES UN NUMERO FIJO
+                        uint32_t memoria_libre = km_memoria_libre();
                         send(fd_cliente, &memoria_libre, sizeof(uint32_t), 0);
                 } else if (tipo == MSG_CREAR_PROCESO) {
                     // El KS envia mensaje en paquete: [pid (uint32) | largo_path (uint32) | path]
@@ -53,6 +53,43 @@ void* atender_clientes_km(void* arg) {
                     // Confirmar al Scheduler
                     t_msg_tipo ok = MSG_OK;
                     send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
+
+                } else if (tipo == MSG_MEM_ALLOC) {
+                    t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                    if (buffer == NULL) {
+                        log_error(logger, "No se pudo recibir payload de MEM_ALLOC");
+                        break;
+                    }
+
+                    uint32_t pid = buffer_read_uint32(buffer);
+                    uint32_t id_segmento = buffer_read_uint32(buffer);
+                    uint32_t tamanio = buffer_read_uint32(buffer);
+
+                    bool ok = km_crear_segmento(pid, id_segmento, tamanio);
+
+                    buffer_destroy(buffer);
+
+                    t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
+                    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+                    
+                } else if (tipo == MSG_MEM_FREE) {
+                    t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                    if (buffer == NULL) {
+                        log_error(logger, "No se pudo recibir payload de MEM_FREE");
+                        break;
+                    }
+
+                    uint32_t pid = buffer_read_uint32(buffer);
+                    uint32_t id_segmento = buffer_read_uint32(buffer);
+
+                    bool ok = km_eliminar_segmento(pid, id_segmento);
+
+                    buffer_destroy(buffer);
+
+                    t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
+                    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
                 }
             }
           
@@ -216,7 +253,10 @@ void* atender_clientes_km(void* arg) {
                 return NULL;
             }
             // El Memory Stick informará su tamaño al conectarse 
-            log_info(logger, "## Memory Stick Conectada - FD: %d - Tamanio: %u bytes", fd_cliente,tam_memoria);
+            log_info(logger, "## Memory Stick de %u bytes Conectada", tam_memoria);
+
+            km_agregar_memoria(tam_memoria);
+
             break;
         }
         

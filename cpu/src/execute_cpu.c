@@ -9,6 +9,7 @@ bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
 
         case SET:
             ejecutar_set(instruccion,contexto);
+            return instruccion->reg1 != PC;
             return true;
 
         case SUM:
@@ -440,12 +441,38 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
         }
 
         case MEM_ALLOC: {
-            tipo = MSG_MEM_ALLOC;
-            break;
+            t_paquete* paquete = paquete_create(MSG_MEM_ALLOC);
+
+            buffer_add_uint32(paquete->buffer, contexto->pid);
+            buffer_add_uint32(paquete->buffer, instruccion->valor1); // id segmento
+            buffer_add_uint32(paquete->buffer, instruccion->valor2); // tamaño
+
+            paquete_enviar(paquete, conexion_k_scheduler);
+            paquete_destroy(paquete);
+
+            log_info(logger,
+                    "Syscall MEM_ALLOC enviada al Kernel Scheduler - PID: %u - Segmento: %u - Tamaño: %u",
+                    contexto->pid,
+                    instruccion->valor1,
+                    instruccion->valor2);
+
+            return false;
         }
         case MEM_FREE: {
-            tipo = MSG_MEM_FREE;
-            break;
+            t_paquete* paquete = paquete_create(MSG_MEM_FREE);
+
+            buffer_add_uint32(paquete->buffer, contexto->pid);
+            buffer_add_uint32(paquete->buffer, instruccion->valor1); // id segmento
+
+            paquete_enviar(paquete, conexion_k_scheduler);
+            paquete_destroy(paquete);
+
+            log_info(logger,
+                    "Syscall MEM_FREE enviada al Kernel Scheduler - PID: %u - Segmento: %u",
+                    contexto->pid,
+                    instruccion->valor1);
+
+            return false;
         }
         case MUTEX_CREATE:
         case MUTEX_LOCK:

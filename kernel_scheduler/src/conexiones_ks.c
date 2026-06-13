@@ -338,10 +338,16 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
             // [uint32 pid][uint32 id_segmento][uint32 tamano]
             case MSG_MEM_ALLOC: {
-                t_paquete* paquete = paquete_recibir(fd_cliente);
-                uint32_t pid    = buffer_read_uint32(paquete->buffer);
-                uint32_t id_seg = buffer_read_uint32(paquete->buffer);
-                uint32_t tamano = buffer_read_uint32(paquete->buffer);
+                t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir payload de MEM_ALLOC");
+                    break;
+                }
+
+                uint32_t pid    = buffer_read_uint32(buffer);
+                uint32_t id_seg = buffer_read_uint32(buffer);
+                uint32_t tamano = buffer_read_uint32(buffer);
 
                 log_info(logger, "## (%d) - Solicitó syscall: MEM_ALLOC", pid);
 
@@ -352,25 +358,33 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 paquete_enviar(p_km, fd_kernel_memory);
                 paquete_destroy(p_km);
 
-                paquete_destroy(paquete);
+                buffer_destroy(buffer);
                 break;
             }
 
             // [uint32 pid][uint32 id_segmento]
             case MSG_MEM_FREE: {
-                t_paquete* paquete = paquete_recibir(fd_cliente);
-                uint32_t pid    = buffer_read_uint32(paquete->buffer);
-                uint32_t id_seg = buffer_read_uint32(paquete->buffer);
+                t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir payload de MEM_FREE");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                uint32_t id_seg = buffer_read_uint32(buffer);
 
                 log_info(logger, "## (%d) - Solicitó syscall: MEM_FREE", pid);
 
                 t_paquete* p_km = paquete_create(MSG_MEM_FREE);
                 buffer_add_uint32(p_km->buffer, pid);
                 buffer_add_uint32(p_km->buffer, id_seg);
+
                 paquete_enviar(p_km, fd_kernel_memory);
                 paquete_destroy(p_km);
 
-                paquete_destroy(paquete);
+                buffer_destroy(buffer);
+
                 break;
             }
             // [uint32 pid]

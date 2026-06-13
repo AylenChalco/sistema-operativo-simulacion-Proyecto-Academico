@@ -1,3 +1,4 @@
-INIT_PROC proceso1.txt 0
-INIT_PROC proceso2.txt 0
+MEM_ALLOC 0 64
+MEM_ALLOC 1 32
+MEM_FREE 0
 EXIT

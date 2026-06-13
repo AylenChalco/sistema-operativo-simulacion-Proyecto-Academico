@@ -3,8 +3,14 @@
 t_list*         lista_procesos_km;
 pthread_mutex_t mutex_procesos_km = PTHREAD_MUTEX_INITIALIZER;
 
+t_list* lista_huecos_libres;
+pthread_mutex_t mutex_memoria_usuario = PTHREAD_MUTEX_INITIALIZER;
+
+static uint32_t memoria_total = 0;
+
 void km_init() {
     lista_procesos_km = list_create();
+    lista_huecos_libres = list_create();
 }
 
 static bool _match_pid;  // variable auxiliar para el pid a buscar
@@ -16,6 +22,86 @@ static bool _match_proceso(void* e) {
 static t_proceso_km* buscar_proceso(uint32_t pid) {
     _match_pid = pid;
     return list_find(lista_procesos_km, _match_proceso);
+}
+
+//Busca el hueco según la estrategia seleccionada en config
+static int buscar_indice_hueco(uint32_t tamanio) {
+    char* estrategia = config_get_string_value(config, "ALLOCATION_STRATEGY");
+
+    int indice_elegido = -1;
+
+    for (int i = 0; i < list_size(lista_huecos_libres); i++) {
+        t_hueco_libre* hueco = list_get(lista_huecos_libres, i);
+
+        if (hueco->tamanio < tamanio) {
+            continue;
+        }
+
+        if (indice_elegido == -1) {
+            indice_elegido = i;
+            continue;
+        }
+
+        t_hueco_libre* elegido = list_get(lista_huecos_libres, indice_elegido);
+
+        if (strcmp(estrategia, "BEST") == 0) {
+            if (hueco->tamanio < elegido->tamanio) {
+                indice_elegido = i;
+            }
+        } else if (strcmp(estrategia, "WORST") == 0) {
+            if (hueco->tamanio > elegido->tamanio) {
+                indice_elegido = i;
+            }
+        }
+    }
+
+    return indice_elegido;
+}
+
+//para evitar que se le asigne el mismo segmento mas de una vez a un proceso
+static bool proceso_ya_tiene_segmento(t_proceso_km* proceso, uint32_t id_segmento) {
+    for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
+        t_segmento* segmento = list_get(proceso->tabla_segmentos, i);
+
+        if (segmento->id == id_segmento) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+static void unir_huecos_contiguos(void) {
+    bool hubo_cambios = true;
+
+    while (hubo_cambios) {
+        hubo_cambios = false;
+
+        for (int i = 0; i < list_size(lista_huecos_libres); i++) {
+            t_hueco_libre* a = list_get(lista_huecos_libres, i);
+
+            for (int j = 0; j < list_size(lista_huecos_libres); j++) {
+                if (i == j) {
+                    continue;
+                }
+
+                t_hueco_libre* b = list_get(lista_huecos_libres, j);
+
+                if (a->base + a->tamanio == b->base) {
+                    a->tamanio += b->tamanio;
+                    list_remove(lista_huecos_libres, j);
+                    free(b);
+                    hubo_cambios = true;
+                    break;
+                }
+            }
+
+            if (hubo_cambios) {
+                break;
+            }
+        }
+    }
 }
 
 void km_crear_proceso(uint32_t pid, char* path_relativo) {
@@ -34,6 +120,9 @@ void km_crear_proceso(uint32_t pid, char* path_relativo) {
     t_proceso_km* proceso = malloc(sizeof(t_proceso_km));
     proceso->pid           = pid;
     proceso->instrucciones = list_create();
+
+    memset(&(proceso->registros), 0, sizeof(t_registros_cpu));
+    proceso->tabla_segmentos = list_create();
 
     // Leer línea por línea
     char linea[256];
@@ -65,4 +154,157 @@ char* km_get_instruccion(uint32_t pid, uint32_t pc) {
     log_info(logger, "## PID: %d - Obtener instruccion: %d - Instruccion: %s", pid, pc, instruccion);
     pthread_mutex_unlock(&mutex_procesos_km);
     return instruccion;
+}
+
+void km_agregar_memoria(uint32_t tamanio) {
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    t_hueco_libre* hueco = malloc(sizeof(t_hueco_libre));
+    hueco->base = memoria_total;
+    hueco->tamanio = tamanio;
+
+    list_add(lista_huecos_libres, hueco);
+
+    memoria_total += tamanio;
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+
+    log_info(logger, "Nuevo hueco libre agregado - Base: %u - Tamaño: %u", hueco->base, hueco->tamanio);
+}
+
+uint32_t km_memoria_libre(void) {
+    uint32_t total = 0;
+
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    for (int i = 0; i < list_size(lista_huecos_libres); i++) {
+        t_hueco_libre* hueco = list_get(lista_huecos_libres, i);
+        total += hueco->tamanio;
+    }
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+
+    return total;
+}
+
+bool km_crear_segmento(uint32_t pid, uint32_t id_segmento, uint32_t tamanio) {
+    uint32_t segment_max_size = config_get_int_value(config, "SEGMENT_MAX_SIZE");
+
+    if (tamanio == 0 || tamanio > segment_max_size) {
+        log_error(logger, "## PID: %u - No se pudo crear segmento %u - Tamaño inválido: %u",
+                  pid, id_segmento, tamanio);
+        return false;
+    }
+
+    pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    t_proceso_km* proceso = buscar_proceso(pid);
+
+    if (proceso == NULL) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+
+        log_error(logger, "## PID: %u - No existe el proceso", pid);
+        return false;
+    }
+
+    if (proceso_ya_tiene_segmento(proceso, id_segmento)) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+
+        log_error(logger, "## PID: %u - Ya existe el segmento %u", pid, id_segmento);
+        return false;
+    }
+
+    int indice_hueco = buscar_indice_hueco(tamanio);
+
+    if (indice_hueco == -1) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+
+        log_warning(logger, "## PID: %u - No hay hueco contiguo para segmento %u - Tamaño: %u",
+                    pid, id_segmento, tamanio);
+        return false;
+    }
+
+    t_hueco_libre* hueco = list_get(lista_huecos_libres, indice_hueco);
+
+    t_segmento* segmento = malloc(sizeof(t_segmento));
+    segmento->id = id_segmento;
+    segmento->base = hueco->base;
+    segmento->limite = tamanio;
+
+    list_add(proceso->tabla_segmentos, segmento);
+
+    hueco->base += tamanio;
+    hueco->tamanio -= tamanio;
+
+    if (hueco->tamanio == 0) {
+        list_remove(lista_huecos_libres, indice_hueco);
+        free(hueco);
+    }
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    log_info(logger, "## PID: %u - Segmento Creado %u - Tamaño: %u",
+             pid, id_segmento, tamanio);
+
+    return true;
+}
+
+
+bool km_eliminar_segmento(uint32_t pid, uint32_t id_segmento) {
+    pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    t_proceso_km* proceso = buscar_proceso(pid);
+
+    if (proceso == NULL) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+
+        log_error(logger, "## PID: %u - No existe el proceso", pid);
+        return false;
+    }
+
+    int indice_segmento = -1;
+    t_segmento* segmento = NULL;
+
+    for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
+        t_segmento* actual = list_get(proceso->tabla_segmentos, i);
+
+        if (actual->id == id_segmento) {
+            indice_segmento = i;
+            segmento = actual;
+            break;
+        }
+    }
+
+    if (indice_segmento == -1) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+
+        log_error(logger, "## PID: %u - No existe el segmento %u", pid, id_segmento);
+        return false;
+    }
+
+    t_hueco_libre* nuevo_hueco = malloc(sizeof(t_hueco_libre));
+    nuevo_hueco->base = segmento->base;
+    nuevo_hueco->tamanio = segmento->limite;
+
+    list_add(lista_huecos_libres, nuevo_hueco);
+
+    list_remove(proceso->tabla_segmentos, indice_segmento);
+    free(segmento);
+
+    unir_huecos_contiguos();
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    log_info(logger, "## PID: %u - Segmento Eliminado %u", pid, id_segmento);
+
+    return true;
 }
