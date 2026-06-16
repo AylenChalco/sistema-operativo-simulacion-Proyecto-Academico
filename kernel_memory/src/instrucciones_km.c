@@ -58,7 +58,20 @@ static int buscar_indice_hueco(uint32_t tamanio) {
     return indice_elegido;
 }
 
-//para evitar que se le asigne el mismo segmento mas de una vez a un proceso
+//Supone que mutex_memoria_usuario ya esta bloqueado. Por eso no intenta bloquearlo nuevamente.
+static uint32_t calcular_memoria_libre_sin_lock(void) {
+    uint32_t total = 0;
+
+    for (int i = 0; i < list_size(lista_huecos_libres); i++) {
+        t_hueco_libre* hueco = list_get(lista_huecos_libres, i);
+
+        total += hueco->tamanio; // Cada hueco representa una region de memoria disponible.
+    }
+
+    return total;
+}
+
+//evita que se le asigne el mismo segmento mas de una vez a un proceso
 static bool proceso_ya_tiene_segmento(t_proceso_km* proceso, uint32_t id_segmento) {
     for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
         t_segmento* segmento = list_get(proceso->tabla_segmentos, i);
@@ -71,6 +84,13 @@ static bool proceso_ya_tiene_segmento(t_proceso_km* proceso, uint32_t id_segment
     return false;
 }
 
+//Compara sementos segun su base (para compactación)
+static bool segmento_tiene_menor_base(void* elemento_a, void* elemento_b) {
+    t_segmento* segmento_a = elemento_a;
+    t_segmento* segmento_b = elemento_b;
+
+    return segmento_a->base < segmento_b->base;
+}
 
 static void unir_huecos_contiguos(void) {
     bool hubo_cambios = true;
@@ -191,13 +211,14 @@ uint32_t km_memoria_libre(void) {
     return total;
 }
 
-bool km_crear_segmento(uint32_t pid, uint32_t id_segmento, uint32_t tamanio) {
+t_resultado_crear_segmento km_crear_segmento(uint32_t pid, uint32_t id_segmento, uint32_t tamanio) {
     uint32_t segment_max_size = config_get_int_value(config, "SEGMENT_MAX_SIZE");
 
-    if (tamanio == 0 || tamanio > segment_max_size) {
-        log_error(logger, "## PID: %u - No se pudo crear segmento %u - Tamaño inválido: %u",
-                  pid, id_segmento, tamanio);
-        return false;
+    if (tamanio == 0 || tamanio > segment_max_size) { 
+        log_error(logger, "## PID: %u - No se pudo crear segmento %u - Tamaño inválido: %u", pid, id_segmento, tamanio);
+
+        //El pedido es inválido
+        return KM_SEGMENTO_ERROR; 
     }
 
     pthread_mutex_lock(&mutex_procesos_km);
@@ -205,31 +226,43 @@ bool km_crear_segmento(uint32_t pid, uint32_t id_segmento, uint32_t tamanio) {
 
     t_proceso_km* proceso = buscar_proceso(pid);
 
-    if (proceso == NULL) {
+    if (proceso == NULL) { 
         pthread_mutex_unlock(&mutex_memoria_usuario);
         pthread_mutex_unlock(&mutex_procesos_km);
 
         log_error(logger, "## PID: %u - No existe el proceso", pid);
-        return false;
+
+        //No se puede crear un segmento para un proceso inexistente.
+        return KM_SEGMENTO_ERROR; 
     }
 
-    if (proceso_ya_tiene_segmento(proceso, id_segmento)) {
+    if (proceso_ya_tiene_segmento(proceso, id_segmento)) { 
         pthread_mutex_unlock(&mutex_memoria_usuario);
         pthread_mutex_unlock(&mutex_procesos_km);
 
         log_error(logger, "## PID: %u - Ya existe el segmento %u", pid, id_segmento);
-        return false;
+
+        //Un proceso no puede tener dos segmentos con el mismo identificador.
+        return KM_SEGMENTO_ERROR;
     }
 
     int indice_hueco = buscar_indice_hueco(tamanio);
 
-    if (indice_hueco == -1) {
+    if (indice_hueco == -1) { //No hay espacio debido a: 1. Fragmentación Ext. o 2.No hay espacio :b
+        uint32_t memoria_libre = calcular_memoria_libre_sin_lock();
+
         pthread_mutex_unlock(&mutex_memoria_usuario);
         pthread_mutex_unlock(&mutex_procesos_km);
 
-        log_warning(logger, "## PID: %u - No hay hueco contiguo para segmento %u - Tamaño: %u",
-                    pid, id_segmento, tamanio);
-        return false;
+        if (memoria_libre >= tamanio) {//Hay suficiente memoria, pero repartida entre varios huecos no contiguos.
+            log_info(logger, "## PID: %u - Segmento %u requiere compactación - Tamaño: %u", pid, id_segmento, tamanio);
+            return KM_SEGMENTO_REQUIERE_COMPACTACION;
+        }
+
+        // La suma de todos los huecos tampoco alcanza.
+        log_warning(logger, "## PID: %u - No hay hueco contiguo para segmento %u - Tamaño: %u", pid, id_segmento, tamanio);
+
+        return KM_SEGMENTO_SIN_ESPACIO;
     }
 
     t_hueco_libre* hueco = list_get(lista_huecos_libres, indice_hueco);
@@ -252,12 +285,95 @@ bool km_crear_segmento(uint32_t pid, uint32_t id_segmento, uint32_t tamanio) {
     pthread_mutex_unlock(&mutex_memoria_usuario);
     pthread_mutex_unlock(&mutex_procesos_km);
 
-    log_info(logger, "## PID: %u - Segmento Creado %u - Tamaño: %u",
-             pid, id_segmento, tamanio);
+    log_info(logger, "## PID: %u - Segmento Creado %u - Tamaño: %u", pid, id_segmento, tamanio);
+
+    // El segmento fue creado correctamente en un hueco contiguo.
+    return KM_SEGMENTO_CREADO;
+}
+
+bool km_compactar(t_mover_rango_fisico mover_rango) {
+    pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    t_list* segmentos_ordenados = list_create();
+
+    for (int i = 0; i < list_size(lista_procesos_km); i++) {
+        t_proceso_km* proceso = list_get(lista_procesos_km, i);
+
+        for (int j = 0; j < list_size(proceso->tabla_segmentos); j++) {
+            t_segmento* segmento = list_get(proceso->tabla_segmentos, j);
+
+            list_add(segmentos_ordenados, segmento);
+        }
+    }
+
+    //Ordena los segmentos segun su base
+    list_sort(segmentos_ordenados, segmento_tiene_menor_base);
+
+    uint32_t proxima_base = 0;
+
+    for (int i = 0; i < list_size(segmentos_ordenados); i++) {
+        t_segmento* segmento = list_get(segmentos_ordenados, i);
+
+        uint32_t base_anterior = segmento->base;
+        uint32_t base_nueva = proxima_base;
+
+        if (base_anterior != base_nueva) {
+            if (mover_rango == NULL) {
+                log_warning(logger, "No se puede compactar: falta integrar el movimiento físico de Memory Stick");
+
+                list_destroy(segmentos_ordenados);
+
+                pthread_mutex_unlock(&mutex_memoria_usuario);
+                pthread_mutex_unlock(&mutex_procesos_km);
+
+                return false;
+            }
+
+            bool movimiento_correcto = mover_rango(base_anterior, base_nueva, segmento->limite);
+
+            if (!movimiento_correcto) {
+                log_error(logger, "Error moviendo segmento desde %u hasta %u - Tamaño: %u", base_anterior, base_nueva, segmento->limite);
+
+                list_destroy(segmentos_ordenados);
+
+                pthread_mutex_unlock(&mutex_memoria_usuario);
+                pthread_mutex_unlock(&mutex_procesos_km);
+
+                return false;
+            }
+
+            segmento->base = base_nueva;
+        }
+
+        proxima_base += segmento->limite;
+    }
+
+    list_clean_and_destroy_elements(lista_huecos_libres, free);
+
+    if (proxima_base < memoria_total) {
+        t_hueco_libre* hueco_final = malloc(sizeof(t_hueco_libre));
+
+        hueco_final->base = proxima_base;
+        hueco_final->tamanio = memoria_total - proxima_base;
+
+        list_add(lista_huecos_libres, hueco_final);
+    }
+
+    list_destroy(segmentos_ordenados);
+
+    uint32_t delay_compactacion =
+        config_get_int_value(config, "COMPACTION_DELAY");
+
+    usleep(delay_compactacion * 1000);
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    log_info(logger, "Compactación finalizada - Próxima dirección libre: %u", proxima_base);
 
     return true;
 }
-
 
 bool km_eliminar_segmento(uint32_t pid, uint32_t id_segmento) {
     pthread_mutex_lock(&mutex_procesos_km);

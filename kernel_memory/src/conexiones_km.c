@@ -1,5 +1,52 @@
 #include "conexiones_km.h"
 
+
+static bool solicitar_desalojo_para_compactacion(int fd_kernel_scheduler) {
+    t_msg_tipo pedido = MSG_INICIAR_COMPACTACION;
+
+    if (send(fd_kernel_scheduler, &pedido, sizeof(t_msg_tipo), 0) != sizeof(t_msg_tipo)) {
+        log_error(logger, "No se pudo solicitar el desalojo para compactación");
+        return false;
+    }
+
+    t_msg_tipo respuesta;
+
+    if (recv(fd_kernel_scheduler,&respuesta, sizeof(t_msg_tipo), MSG_WAITALL) <= 0) {
+        log_error(logger, "No se recibió confirmación de desalojo para compactación");
+        return false;
+    }
+
+    if (respuesta != MSG_DESALOJO_CONFIRMADO) {
+        log_error(logger, "Respuesta inesperada al solicitar compactación: %u", respuesta);
+        return false;
+    }
+
+    log_info(logger,"Kernel Scheduler confirmó el desalojo de las CPUs");
+
+    return true;
+}
+
+//Notifica al scheduler que ya terminó la compactación (para que no se quede pausado toda la vida)
+static bool notificar_fin_compactacion(int fd_kernel_scheduler) {
+    t_msg_tipo mensaje = MSG_FIN_COMPACTACION;
+
+    if (send(fd_kernel_scheduler, &mensaje, sizeof(t_msg_tipo), 0) <= 0) {
+
+        log_error(logger, "No se pudo notificar el fin de la compactación");
+
+        return false;
+    }
+
+    return true;
+}
+
+//Función provicional hasta que Memory stick pueda leer y escribir
+static bool mover_rango_fisico_pendiente(uint32_t direccion_origen, uint32_t direccion_destino, uint32_t tamanio) {
+    log_warning(logger, "Movimiento físico pendiente - Origen: %u - Destino: %u - Tamaño: %u", direccion_origen,direccion_destino, tamanio);
+    return false;
+}
+
+
 void* atender_clientes_km(void* arg) {
     int fd_cliente = *(int*)arg;
     free(arg);
@@ -66,7 +113,58 @@ void* atender_clientes_km(void* arg) {
                     uint32_t id_segmento = buffer_read_uint32(buffer);
                     uint32_t tamanio = buffer_read_uint32(buffer);
 
-                    bool ok = km_crear_segmento(pid, id_segmento, tamanio);
+                    t_resultado_crear_segmento resultado = km_crear_segmento(pid, id_segmento, tamanio);
+
+                    bool ok = false;
+
+                    switch (resultado) {
+                        case KM_SEGMENTO_CREADO:
+                            ok = true;
+                            break;
+
+                        case KM_SEGMENTO_REQUIERE_COMPACTACION: {
+                            log_info(logger, "## PID: %u - Se requiere compactación para crear el segmento %u", pid, id_segmento);
+                            
+                            // Antes de compactar, el Kernel Scheduler debe desalojar todos los procesos que se encuentren ejecutando.
+                            if (!solicitar_desalojo_para_compactacion(fd_cliente)) {
+                                ok = false;
+                                break;
+                            }
+                            //La compactación actualizará las tablas de segmentos cuando el movimiento físico se complete correctamente.
+                            bool compactacion_correcta = km_compactar(mover_rango_fisico_pendiente);
+
+                            t_resultado_crear_segmento resultado_reintento = KM_SEGMENTO_ERROR;
+
+                            if (compactacion_correcta) {
+                                //Luego de compactar, se vuelve a intentar la creación del segmento que originó el pedido.
+                                resultado_reintento = km_crear_segmento(pid, id_segmento, tamanio);
+                            }
+                            
+                            bool fin_notificado = notificar_fin_compactacion(fd_cliente);
+
+                            ok = compactacion_correcta && fin_notificado && resultado_reintento == KM_SEGMENTO_CREADO;
+
+                            if (!ok) {
+                                log_warning(logger, "## PID: %u - No se pudo completar la creación del segmento %u luego de compactar", pid, id_segmento);
+                            }
+
+                            break;
+                        }
+
+                        case KM_SEGMENTO_SIN_ESPACIO:
+                            log_warning(logger, "## PID: %u - No hay espacio suficiente para crear el segmento %u", pid, id_segmento);
+
+                            ok = false;
+                            break;
+
+                        case KM_SEGMENTO_ERROR:
+                        default:
+                            // El pedido era inválido o ocurrió un error inesperado.
+                            log_error(logger, "## PID: %u - Error al crear el segmento %u", pid, id_segmento);
+
+                            ok = false;
+                            break;
+                    }
 
                     buffer_destroy(buffer);
 
