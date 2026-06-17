@@ -65,6 +65,9 @@ void* atender_conexion(void* arg) {
             cpu->fd      = fd_cliente;
             cpu->id      = id_cpu;
             cpu->ocupada = false;
+            cpu->interrupcion_pendiente = false;
+            cpu->desalojo_compactacion_pendiente = false;
+            cpu->esperando_respuesta_memoria = false;
 
 
             pthread_mutex_lock(&mutex_cpus);
@@ -352,7 +355,14 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 log_info(logger, "## (%d) - Solicitó syscall: MEM_ALLOC", pid);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
-                bloquear_proceso(proceso);
+
+                if (proceso == NULL) {
+                    log_error(logger, "No se encontró el proceso %u para atender MEM_ALLOC", pid);
+                    buffer_destroy(buffer);
+                    break;
+                }
+
+                bloquear_proceso_por_memoria(proceso); //MEM_ALLOC debe conservar la CPU original por eso no uso bloquear_proceso()
 
                 t_paquete* p_km = paquete_create(MSG_MEM_ALLOC);
                 buffer_add_uint32(p_km->buffer, pid);
@@ -380,7 +390,13 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 log_info(logger, "## (%d) - Solicitó syscall: MEM_FREE", pid);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
-                bloquear_proceso(proceso);
+                if (proceso == NULL) {
+                    log_error(logger, "No se encontró el proceso %u para atender MEM_FREE", pid);
+                    buffer_destroy(buffer);
+                    break;
+                }
+
+                bloquear_proceso_por_memoria(proceso);//MEM_FREE debe conservar la CPU original por eso no uso bloquear_proceso()
 
                 t_paquete* p_km = paquete_create(MSG_MEM_FREE);
                 buffer_add_uint32(p_km->buffer, pid);
@@ -401,46 +417,86 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
                 recv(fd_cliente, &motivo, sizeof(uint32_t), MSG_WAITALL);
 
+                bool es_desalojo_compactacion = false;
+
+                pthread_mutex_lock(&mutex_cpus);
+
+                for (int i = 0; i < list_size(cpus_conectadas); i++) {
+                    t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+
+                    if (cpu->fd == fd_cliente) {
+                        es_desalojo_compactacion = cpu->desalojo_compactacion_pendiente;
+                        cpu->interrupcion_pendiente = false;
+                        cpu->desalojo_compactacion_pendiente = false;
+                        break;
+                    }
+                }
+
+                pthread_mutex_unlock(&mutex_cpus);
+
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
-                if (proceso == NULL) break;
 
-                log_info(logger, "## (%d) - Desalojado por fin de quantum", pid);
+                if (proceso != NULL) {
+                    if (es_desalojo_compactacion) {
+                        log_info(logger, "## (%u) - Desalojado por compactacion", pid);
+                    } else {
+                        log_info(logger, "## (%u) - Desalojado por fin de quantum", pid);
+                    }
+                    
+                    //El proceso deja de estar ejecutando solamente después de que la CPU confirma el desalojo.
+                    pthread_mutex_lock(&mutex_exec);
+                    list_remove_element(lista_exec, proceso);
+                    pthread_mutex_unlock(&mutex_exec);
 
-                int fd_cpu_anterior = proceso->fd_cpu;
+                    proceso_transicion(proceso, READY);
+                    proceso->fd_cpu = -1;
 
-                // Sacar de EXEC
-                pthread_mutex_lock(&mutex_exec);
-                list_remove_element(lista_exec, proceso);
-                pthread_mutex_unlock(&mutex_exec);
+                    t_algoritmo algoritmo_activo = obtener_algoritmo();
 
-                // Cambiar estado y meter al final de READY
-                proceso_transicion(proceso, READY);
-                proceso->fd_cpu = -1;
-                t_algoritmo algoritmo_activo = obtener_algoritmo();
-                pthread_mutex_lock(&mutex_ready);
-                if (algoritmo_activo == CMN) {
-                    t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
-                    queue_push(cola, proceso);
+                    pthread_mutex_lock(&mutex_ready);
+
+                    if (algoritmo_activo == CMN) {
+                        t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
+
+                        if (es_desalojo_compactacion) {
+                            list_add_in_index(cola->elements, 0, proceso);
+                        } else {
+                            queue_push(cola, proceso);
+                        }
+                    } else {
+                        if (es_desalojo_compactacion) {//P. desalojados por compactación van al principio de Ready
+                            list_add_in_index(cola_ready->elements, 0, proceso);
+                        } else {
+                            queue_push(cola_ready, proceso);
+                        }
+                    }
+
+                    pthread_mutex_unlock(&mutex_ready);
                 } else {
-                    queue_push(cola_ready, proceso);
-                }
-                pthread_mutex_unlock(&mutex_ready);
-
-                // Liberar CPU
-                if (fd_cpu_anterior != -1) {
-                    liberar_cpu(fd_cpu_anterior);
+                    log_error(logger, "No se encontro el proceso %u devuelto por la CPU %u", pid, id_cpu);
                 }
 
-                // Despertar al corto plazo
-                pthread_mutex_lock(&mutex_cond_ready);
-                pthread_cond_signal(&cond_ready);
-                pthread_mutex_unlock(&mutex_cond_ready);
+                liberar_cpu(fd_cliente);
+
+                if (es_desalojo_compactacion) {
+                    pthread_mutex_lock(&mutex_desalojos_compactacion);
+
+                    if (desalojos_compactacion_pendientes > 0) desalojos_compactacion_pendientes--;
+
+                    if (desalojos_compactacion_pendientes == 0) {//Despierta al hilo que está esperando dentro de iniciar_compactacion()
+                        pthread_cond_signal(&cond_desalojos_compactacion);
+                    }
+
+                    pthread_mutex_unlock(&mutex_desalojos_compactacion);
+
+                } else {
+                    pthread_mutex_lock(&mutex_cond_ready);
+                    pthread_cond_signal(&cond_ready);
+                    pthread_mutex_unlock(&mutex_cond_ready);
+                }
+
                 break;
             }
-
-            default:
-                log_warning(logger, "## CPU %d - código desconocido: %d", id_cpu, op);
-                break;
         }
     }
 }
@@ -448,7 +504,7 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 t_cpu_conectada* buscar_cpu_libre() {
     for (int i = 0; i < list_size(cpus_conectadas); i++) {
         t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
-        if (!cpu->ocupada) return cpu;
+        if (!cpu->ocupada && !cpu->esperando_respuesta_memoria) return cpu;
     }
     return NULL;
 }
@@ -459,6 +515,7 @@ void liberar_cpu(int fd_cpu) {
         t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
         if (cpu->fd == fd_cpu) {
             cpu->ocupada = false;
+            cpu->esperando_respuesta_memoria = false;
             break;
         }
     }
@@ -515,7 +572,10 @@ void* atender_km(void* arg) {
                 if (resultado == 1) {
                     log_info(logger, "## (%u) - Operación %s finalizada correctamente", pid, operacion);
 
-                    desbloquear_proceso(proceso);
+                    if (!reanudar_proceso_en_misma_cpu(proceso)) {
+                        log_error(logger, "No se pudo devolver el proceso %u a la CPU que realizó %s", pid, operacion);
+                    }
+
                 } else {
                     log_warning(logger, "## (%u) - Kernel Memory rechazó la operación %s", pid, operacion);
 

@@ -31,6 +31,9 @@ pthread_mutex_t mutex_cond_new   = PTHREAD_MUTEX_INITIALIZER;
 // --- Compactación ---
 bool compactando = false;
 pthread_mutex_t mutex_compactacion = PTHREAD_MUTEX_INITIALIZER;
+int desalojos_compactacion_pendientes = 0;
+pthread_mutex_t mutex_desalojos_compactacion = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t cond_desalojos_compactacion = PTHREAD_COND_INITIALIZER;
 
 // SUSPENSION TIME
 int suspension_timeout;
@@ -62,38 +65,58 @@ char* estado_to_string(t_estado estado) {
 }
 
 void iniciar_compactacion() {
-    log_info(logger, "## Inicio de compactacion");
+    log_info(logger, "## Inicio de compactación");
 
     pthread_mutex_lock(&mutex_compactacion);
     compactando = true;
     pthread_mutex_unlock(&mutex_compactacion);
 
-    // desalojar todos los procesos en EXEC
-    pthread_mutex_lock(&mutex_exec);
-    t_list_iterator* lista_exec_iterator = list_iterator_create(lista_exec);
-    while (list_iterator_has_next(lista_exec_iterator)) {
-        t_proceso* proceso = list_iterator_next(lista_exec_iterator);
-        list_iterator_remove(lista_exec_iterator);
+    pthread_mutex_lock(&mutex_desalojos_compactacion);
+    desalojos_compactacion_pendientes = 0;
 
-        // Los paso a READY
-        proceso_transicion(proceso, READY);
+    pthread_mutex_lock(&mutex_cpus);
 
-        pthread_mutex_lock(&mutex_ready);
-        if (algoritmo_activo == CMN) {
-            t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
-            list_add_in_index(cola->elements, 0, proceso);
-        } else {
-            list_add_in_index(cola_ready->elements, 0, proceso);
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+
+        if (!cpu->ocupada || cpu->esperando_respuesta_memoria) {//Las CPUs libres o esperando una respuesta de memoria no tienen ningún proceso que desalojar
+            continue;
         }
-        pthread_mutex_unlock(&mutex_ready);
+
+        cpu->desalojo_compactacion_pendiente = true;
+        desalojos_compactacion_pendientes++;
+
+        if (cpu->interrupcion_pendiente) {//Si ya había una interrupción pendiente por otro motivo, también sirve para desalojar la CPU por compactación
+            continue;
+        }
+
+        cpu->interrupcion_pendiente = true;
+
+        t_msg_tipo interrupcion = MSG_INTERRUPCION;
+
+        ssize_t enviados = send(cpu->fd, &interrupcion, sizeof(t_msg_tipo), 0);
+
+        if (enviados != sizeof(t_msg_tipo)) {
+            log_error(logger, "No se pudo solicitar el desalojo por compactacion a CPU %u", cpu->id);
+
+            cpu->interrupcion_pendiente = false;
+            cpu->desalojo_compactacion_pendiente = false;
+            desalojos_compactacion_pendientes--;
+        }
     }
-    list_iterator_destroy(lista_exec_iterator);
-    pthread_mutex_unlock(&mutex_exec);
+
+    pthread_mutex_unlock(&mutex_cpus);
+
+    while (desalojos_compactacion_pendientes > 0) {
+        pthread_cond_wait(&cond_desalojos_compactacion, &mutex_desalojos_compactacion);
+    }
+
+    pthread_mutex_unlock(&mutex_desalojos_compactacion);
 }
 
 
 void fin_compactacion() {
-    log_info(logger, "## Fin de compactacion");
+    log_info(logger, "## Fin de compactación");
 
     pthread_mutex_lock(&mutex_compactacion);
     compactando = false;
@@ -218,6 +241,13 @@ void* hilo_corto_plazo(void* arg) {
         }
         pthread_mutex_unlock(&mutex_cond_cpu_libre);
 
+        //La compactación pudo haber comenzado mientras el planificador esperaba que quedara una CPU libre.
+        pthread_mutex_lock(&mutex_compactacion);
+        if (compactando) {
+            pthread_mutex_unlock(&mutex_compactacion);
+            continue;
+        }
+
         // Sacar proceso de READY según algoritmo
         t_proceso* proceso = NULL;
         pthread_mutex_lock(&mutex_ready);
@@ -234,7 +264,10 @@ void* hilo_corto_plazo(void* arg) {
         }
         pthread_mutex_unlock(&mutex_ready);
 
-        if (proceso == NULL) continue;
+        if (proceso == NULL) {
+            pthread_mutex_unlock(&mutex_compactacion);
+            continue;
+        }
 
         // Tomar una CPU libre y marcarla como ocupada
         pthread_mutex_lock(&mutex_cpus);
@@ -250,6 +283,7 @@ void* hilo_corto_plazo(void* arg) {
                 list_add_in_index(cola_ready->elements, 0, proceso);
             }
             pthread_mutex_unlock(&mutex_ready);
+            pthread_mutex_unlock(&mutex_compactacion);
             continue;
         }
         cpu->ocupada    = true;
@@ -266,6 +300,8 @@ void* hilo_corto_plazo(void* arg) {
         t_msg_tipo op = MSG_SYSCALL_KERNEL;
         send(cpu->fd, &op, sizeof(t_msg_tipo), 0);
         send(cpu->fd, &proceso->pid, sizeof(uint32_t), 0);
+
+        pthread_mutex_unlock(&mutex_compactacion);
 
         // Si es RR o CMN, lanzar timer de quantum
         if (algoritmo_activo == RR || algoritmo_activo == CMN) {
@@ -352,6 +388,102 @@ void desbloquear_proceso(t_proceso* proceso) {
     pthread_mutex_unlock(&mutex_cond_ready);
 }
 
+void bloquear_proceso_por_memoria(t_proceso* proceso) {
+
+    if (proceso == NULL || proceso->fd_cpu == -1) {// Una syscall de memoria solo puede realizarse si el proceso existe y tiene una CPU actualmente asignada.
+        log_error(logger, "No se puede bloquear un proceso de memoria sin CPU asignada");
+        return;
+    }
+
+    int fd_cpu_reservada = proceso->fd_cpu;
+      
+    //deja temporalmente la lista de EXEC mientras Kernel Memory resuelve MEM_ALLOC o MEM_FREE.
+    pthread_mutex_lock(&mutex_exec);
+    list_remove_element(lista_exec, proceso);
+    pthread_mutex_unlock(&mutex_exec);
+
+    proceso_transicion(proceso, BLOCK);
+
+    pthread_mutex_lock(&mutex_block);
+    list_add(lista_block, proceso);
+    pthread_mutex_unlock(&mutex_block);
+
+    pthread_mutex_lock(&mutex_cpus);
+
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+
+        if (cpu->fd == fd_cpu_reservada) {
+            cpu->ocupada = true; //marcada como ocupada para evitar que el planificador le asigne otro proceso mientras espera.
+            cpu->esperando_respuesta_memoria = true;
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_cpus);
+    /*
+    La principal diferencia con bloquear_proceso() es que aca no se libera la cpu, por eso:
+        - No se llama a liberar_cpu(), ya que esa CPU está reservada.
+        - No se incia el timer de suspensión porque esta espera pertenece a una syscall de memoria sincrónica y la CPU sigue asociada al PID.
+     */
+}
+
+bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
+
+    if (proceso == NULL || proceso->fd_cpu == -1) {
+        log_error(logger, "El proceso no tiene una CPU reservada para continuar");
+        return false;
+    }
+
+    int fd_cpu_reservada = proceso->fd_cpu;
+    bool cpu_encontrada = false;
+
+    pthread_mutex_lock(&mutex_cpus);
+
+    for (int i = 0; i < list_size(cpus_conectadas); i++) { //busca cual fue la CPU que realizó la syscal MEM_ALLOC o MEM_FREE.
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+
+        if (cpu->fd == fd_cpu_reservada) {
+            cpu->esperando_respuesta_memoria = false;
+            cpu->ocupada = true;
+            cpu_encontrada = true;
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_cpus);
+
+    if (!cpu_encontrada) {
+        log_error(logger, "No se encontró la CPU reservada para el proceso %u", proceso->pid);
+        return false;
+    }
+
+    //Elimina el proceso de BLOCK, pero no lo envia a READY, porque READY permitiría que otra CPU tome el proceso.
+    pthread_mutex_lock(&mutex_block);
+    list_remove_element(lista_block, proceso);
+    pthread_mutex_unlock(&mutex_block);
+
+    // La syscall terminó y el proceso vuelve directamente a EXEC.
+    proceso_transicion(proceso, EXEC);
+
+    pthread_mutex_lock(&mutex_exec);
+    list_add(lista_exec, proceso);
+    pthread_mutex_unlock(&mutex_exec);
+
+    t_msg_tipo mensaje = MSG_SYSCALL_KERNEL;
+
+    ssize_t bytes_mensaje = send(fd_cpu_reservada, &mensaje, sizeof(t_msg_tipo), 0);
+
+    ssize_t bytes_pid = send(fd_cpu_reservada, &proceso->pid, sizeof(uint32_t), 0);
+
+
+    if (bytes_mensaje != (ssize_t) sizeof(t_msg_tipo) || bytes_pid != (ssize_t) sizeof(uint32_t)) {
+        log_error(logger, "No se pudo devolver el proceso %u a su CPU reservada", proceso->pid);
+        return false;
+    }
+
+    return true;
+}
 
 // Crea un proceso nuevo en memoria
 t_proceso* proceso_crear(uint32_t prioridad, char* path) {
@@ -425,18 +557,39 @@ void* hilo_timer_quantum(void* arg) {
 
     usleep(quantum_ms * 1000);
 
-    pthread_mutex_lock(&mutex_exec);
-
     // Verifica si el proceso sigue ejecutándose en la misma CPU
-    if (proceso->estado == EXEC && proceso->fd_cpu == fd_cpu_inicial) {
-        log_info(logger, "## (%d) - Desalojado por fin de quantum", pid_inicial);
+    pthread_mutex_lock(&mutex_exec);
+    bool sigue_ejecutando = proceso->estado == EXEC && proceso->fd_cpu == fd_cpu_inicial;
+    pthread_mutex_unlock(&mutex_exec);
 
-        
-        t_msg_tipo op = MSG_INTERRUPCION; // Mandar interrupción a la CPU
-        send(fd_cpu_inicial, &op, sizeof(t_msg_tipo), 0);
+    if (!sigue_ejecutando) return NULL; //El proceso pudo haber terminado, ejecutado una syscall o sido desalojado antes de que finalizara el quantum.
+
+    pthread_mutex_lock(&mutex_cpus);
+
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+
+        if (cpu->fd != fd_cpu_inicial || !cpu->ocupada) continue;
+
+        if (cpu->interrupcion_pendiente) break;
+
+        cpu->interrupcion_pendiente = true;
+
+        t_msg_tipo interrupcion = MSG_INTERRUPCION;
+
+        ssize_t enviados = send(cpu->fd, &interrupcion, sizeof(t_msg_tipo), 0);
+
+        if (enviados != (ssize_t) sizeof(t_msg_tipo)) {
+            log_error(logger, "No se pudo enviar la interrupcion por fin de quantum del proceso %u a la CPU %u", pid_inicial, cpu->id);
+            
+            cpu->interrupcion_pendiente = false;
+        }
+
+        break;
     }
 
-    pthread_mutex_unlock(&mutex_exec);
+    pthread_mutex_unlock(&mutex_cpus);
+
     return NULL;
 }
 

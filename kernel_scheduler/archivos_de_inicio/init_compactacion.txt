@@ -1,0 +1,4 @@
+INIT_PROC fragmentador.txt 0
+INIT_PROC ocupador.txt 0
+INIT_PROC ocupador.txt 0
+EXIT

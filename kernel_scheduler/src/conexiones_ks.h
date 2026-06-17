@@ -12,6 +12,9 @@ typedef struct {
     int       fd;
     uint32_t  id;
     bool      ocupada;
+    bool interrupcion_pendiente; //Flag: ya se envió una interrupción a esta CPU (para que no se le envie otra)
+    bool desalojo_compactacion_pendiente; //Flag: el proceso ejecutado por esta CPU es desalojado especificamente debido a una compactación (para que el scheduler lo ponga al principio de READY)
+    bool esperando_respuesta_memoria;//Flag: La CPU está reservada esperando una respuesta de Kernel Memory (Aunque la CPU no esté ejecutando instrucciones en ese momento, no puede recibir otro proceso porque debe continuar con el mismo PID)
 } t_cpu_conectada;
 
 extern pthread_cond_t  cond_cpu_libre;

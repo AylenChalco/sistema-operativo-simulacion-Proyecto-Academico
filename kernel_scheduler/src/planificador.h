@@ -35,6 +35,9 @@ typedef struct {
 // --- Compactación ---
 extern bool compactando;
 extern pthread_mutex_t mutex_compactacion;
+extern int desalojos_compactacion_pendientes;
+extern pthread_mutex_t mutex_desalojos_compactacion;
+extern pthread_cond_t cond_desalojos_compactacion;
 
 // --- Colas por estado ---
 extern t_queue* cola_new;
@@ -86,6 +89,8 @@ void finalizar_proceso(uint32_t pid, char* motivo);
 void* hilo_timer_quantum(void* arg);
 void finalizar_todos_los_procesos();
 t_algoritmo obtener_algoritmo();
-
+//Estas dos funciones se usan exclusivamente para syscalls de memoria porque deben devolver el proceso directamente a la misma CPU.
+void bloquear_proceso_por_memoria(t_proceso* proceso);
+bool reanudar_proceso_en_misma_cpu(t_proceso* proceso);
 
 #endif
