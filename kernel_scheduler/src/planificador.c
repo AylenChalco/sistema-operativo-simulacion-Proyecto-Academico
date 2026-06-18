@@ -492,6 +492,9 @@ t_proceso* proceso_crear(uint32_t prioridad, char* path) {
     p->estado    = NEW;
     p->fd_cpu    = -1;
     p->path      = strdup(path);
+    p->io_pendiente = IO_PENDIENTE_NINGUNA;
+    p->direccion_io = 0;
+    p->tamanio_io = 0;
     return p;
 }
 

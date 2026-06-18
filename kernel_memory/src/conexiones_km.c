@@ -239,6 +239,47 @@ void* atender_clientes_km(void* arg) {
 
                     paquete_destroy(respuesta);
                     free(contenido);
+                } else if (tipo == MSG_KM_ESCRIBIR_DATOS) {
+                    t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                    if (buffer == NULL) {
+                        log_error(logger, "No se pudo recibir la solicitud de escritura de STDIN");
+                        continue;
+                    }
+
+                    uint32_t pid = buffer_read_uint32(buffer);
+                    uint32_t direccion = buffer_read_uint32(buffer);
+                    uint32_t tamanio = buffer_read_uint32(buffer);
+
+                    void* contenido = NULL;
+
+                    if (tamanio > 0) {
+                        contenido = malloc(tamanio);
+
+                        if (contenido == NULL) {
+                            log_error(logger, "No se pudo reservar memoria para escribir STDIN");
+                            buffer_destroy(buffer);
+                            continue;
+                        }
+
+                        buffer_read(buffer, contenido, tamanio);
+                    }
+
+                    buffer_destroy(buffer);
+                    
+                    bool escritura_correcta = km_escribir_datos(pid, direccion, tamanio, contenido);//Realiza la escritura en Momory Sticks
+
+                    free(contenido);
+
+                    t_paquete* respuesta = paquete_create(
+                        MSG_KM_ESCRIBIR_DATOS
+                    );
+
+                    buffer_add_uint32(respuesta->buffer, pid);
+                    buffer_add_uint32(respuesta->buffer, escritura_correcta ? 1 : 0);
+
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
                 }
             }
           

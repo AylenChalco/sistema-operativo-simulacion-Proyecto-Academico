@@ -306,8 +306,17 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: IO_STDIN", pid);
+
+                    // Se guardan los datos necesarios para escribir en memoria cuando la interfaz STDIN devuelva el contenido leído.
+                    proceso->io_pendiente = IO_PENDIENTE_STDIN;
+                    proceso->direccion_io = dir_logica;
+                    proceso->tamanio_io = tamano;
+
                     bloquear_proceso(proceso);
-                    enviar_stdin_a_io(pid, dir_logica, tamano);
+
+                    if (enviar_stdin_a_io(pid, dir_logica, tamano) < 0) {
+                        log_error(logger, "No se pudo enviar STDIN a IO para el PID %u", pid);
+                    }
                 }
 
                 buffer_destroy(buffer);
@@ -591,34 +600,6 @@ void* atender_km(void* arg) {
                 break;
             }
 
-            case MSG_OK: {
-            // No pasa naranja
-                break;
-            }
-
-            // KM confirma fin de compactación
-            case MSG_FIN_COMPACTACION: {
-                fin_compactacion();
-                break;
-            }
-
-            // KM avisa que hay memoria disponible (despertar mediano plazo)
-            case MSG_MEMORIA_DISPONIBLE: {
-                log_info(logger, "## KM - Memoria disponible");
-                pthread_mutex_lock(&mutex_cond_memoria);
-                pthread_cond_signal(&cond_memoria);
-                pthread_mutex_unlock(&mutex_cond_memoria);
-                break;
-            }
-
-            // KM avisa corrupción
-            case MSG_MEMORIA_CORRUPTA: {
-                log_error(logger, "## BSOD - Memoria corrupta detectada");
-                finalizar_todos_los_procesos();
-                exit(EXIT_FAILURE);
-                break;
-            }
-            
             case MSG_KM_LEER_DATOS: {
                 t_buffer* buffer = buffer_recibir(fd_kernel_memory);
 
@@ -655,6 +636,72 @@ void* atender_km(void* arg) {
                 free(contenido);
                 break;
             }
+
+            case MSG_KM_ESCRIBIR_DATOS: {
+                t_buffer* buffer = buffer_recibir(fd_kernel_memory);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir la respuesta de escritura de STDIN");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                uint32_t resultado = buffer_read_uint32(buffer);
+
+                buffer_destroy(buffer);
+
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+
+                if (proceso == NULL) {
+                    log_error(logger, "No se encontró el proceso %u al confirmar la escritura de STDIN", pid);
+                    break;
+                }
+
+                if (resultado == 0) {
+                    log_error(logger, "Kernel Memory no pudo escribir los datos de STDIN del PID %u", pid);
+                    break;
+                }
+
+                proceso->io_pendiente = IO_PENDIENTE_NINGUNA;
+                proceso->direccion_io = 0;
+                proceso->tamanio_io = 0;
+
+                desbloquear_proceso(proceso);
+
+                log_info(logger, "## (%u) finalizó IO y pasa a READY", pid);
+                break;
+            }
+            
+
+            case MSG_OK: {
+            // No pasa naranja
+                break;
+            }
+
+            // KM confirma fin de compactación
+            case MSG_FIN_COMPACTACION: {
+                fin_compactacion();
+                break;
+            }
+
+            // KM avisa que hay memoria disponible (despertar mediano plazo)
+            case MSG_MEMORIA_DISPONIBLE: {
+                log_info(logger, "## KM - Memoria disponible");
+                pthread_mutex_lock(&mutex_cond_memoria);
+                pthread_cond_signal(&cond_memoria);
+                pthread_mutex_unlock(&mutex_cond_memoria);
+                break;
+            }
+
+            // KM avisa corrupción
+            case MSG_MEMORIA_CORRUPTA: {
+                log_error(logger, "## BSOD - Memoria corrupta detectada");
+                finalizar_todos_los_procesos();
+                exit(EXIT_FAILURE);
+                break;
+            }
+            
+            
 
             default:
                 log_warning(logger, "## KM - código desconocido: %d", op);

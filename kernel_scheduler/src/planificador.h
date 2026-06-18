@@ -22,6 +22,13 @@ typedef enum {
     CMN
 } t_algoritmo;
 
+// --- Tipo de IO pendiente ---
+typedef enum {
+    IO_PENDIENTE_NINGUNA,
+    IO_PENDIENTE_STDIN,
+    IO_PENDIENTE_STDOUT
+} t_tipo_io_pendiente;
+
 // --- Proceso ---
 typedef struct {
     uint32_t  pid;
@@ -30,6 +37,9 @@ typedef struct {
     int       fd_cpu;        // fd de la CPU que lo está ejecutando (-1 si no ejecuta)
     long      tiempo_bloqueo; // timestamp de cuando entró a BLOCK (para mediano plazo)
     char*     path;
+    t_tipo_io_pendiente io_pendiente;
+    uint32_t direccion_io;
+    uint32_t tamanio_io;
 } t_proceso;
 
 // --- Compactación ---

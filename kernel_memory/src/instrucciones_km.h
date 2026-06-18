@@ -53,5 +53,6 @@ bool km_eliminar_segmento(uint32_t pid, uint32_t id_segmento);
 bool km_compactar(t_mover_rango_fisico mover_rango);
 
 bool km_leer_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, void* destino);
+bool km_escribir_datos(uint32_t pid, uint32_t direccion, uint32_t tamanio, const void* contenido);
 
 #endif

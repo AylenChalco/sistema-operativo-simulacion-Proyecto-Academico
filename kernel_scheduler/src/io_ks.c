@@ -175,6 +175,32 @@ int enviar_stdin_a_io(uint32_t pid, uint32_t dir_logica, uint32_t tamano) {
     return 0;
 }
 
+int solicitar_escritura_stdin_a_km(uint32_t pid, uint32_t direccion, uint32_t tamanio, const void* contenido) {
+    if (contenido == NULL && tamanio > 0) {
+        log_error(logger, "Contenido inválido para la escritura de STDIN");
+        return -1;
+    }
+
+    t_paquete* paquete = paquete_create(MSG_KM_ESCRIBIR_DATOS);
+
+    if (paquete == NULL) {
+        log_error(logger, "No se pudo crear el paquete de escritura de STDIN");
+        return -1;
+    }
+
+    buffer_add_uint32(paquete->buffer, pid);
+    buffer_add_uint32(paquete->buffer, direccion);
+    buffer_add_uint32(paquete->buffer, tamanio);
+
+    if (tamanio > 0) {
+        buffer_add(paquete->buffer, (void*) contenido, tamanio);
+    }
+
+    paquete_enviar(paquete, fd_kernel_memory);
+    paquete_destroy(paquete);
+
+    return 0;
+}
 
 static void remover_io(int fd) {
     pthread_mutex_lock(&mutex_ios);
@@ -211,37 +237,62 @@ void atender_io(int fd_cliente, t_io_tipo tipo) {
                     return;
                 }
 
-                if (tipo == IO_STDIN) {
-                    uint32_t tamano;
-
-                    if (recibir_uint32(fd_cliente, &tamano) < 0) {
-                        log_error(logger, "No se pudo recibir tamanio de STDIN");
-                        return;
-                    }
-
-                    char* contenido = malloc(tamano);
-
-                    if (contenido == NULL) {
-                        log_error(logger, "No se pudo reservar memoria para resultado STDIN");
-                        return;
-                    }
-
-                    if (recibir_todo(fd_cliente, contenido, tamano) < 0) {
-                        log_error(logger, "No se pudo recibir contenido de STDIN");
-                        free(contenido);
-                        return;
-                    }
-
-                    // Para checkpoint 2 solo consumimos el contenido.
-                    // En checkpoint 3, aca deberia enviarse a Kernel Memory para escribirlo.
-                    free(contenido);
-                }
-
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
 
+                if (tipo == IO_STDIN) {
+                    uint32_t tamanio;
+
+                    if (recibir_uint32(fd_cliente, &tamanio) < 0) {
+                        log_error(logger, "No se pudo recibir tamaño de STDIN");
+                        return;
+                    }
+
+                    void* contenido = NULL;
+
+                    if (tamanio > 0) {
+                        contenido = malloc(tamanio);
+
+                        if (contenido == NULL) {
+                            log_error(logger, "No se pudo reservar memoria para el resultado de STDIN");
+                            return;
+                        }
+
+                        if (recibir_todo(fd_cliente, contenido, tamanio) < 0) {
+                            log_error(logger, "No se pudo recibir el contenido de STDIN");
+                            free(contenido);
+                            return;
+                        }
+                    }
+
+                    if (proceso == NULL) {
+                        log_error(logger, "No se encontró el proceso %u al finalizar STDIN", pid);
+                        free(contenido);
+                        break;
+                    }
+
+                    if (proceso->io_pendiente != IO_PENDIENTE_STDIN) {
+                        log_warning(logger, "El proceso %u no tenía una operación STDIN pendiente", pid);
+                    }
+
+                    if (tamanio != proceso->tamanio_io) {
+                        log_warning(logger, "STDIN devolvió %u bytes para el PID %u, pero se esperaban %u", tamanio, pid, proceso->tamanio_io);
+                    }
+
+                    int resultado = solicitar_escritura_stdin_a_km(pid, proceso->direccion_io, tamanio, contenido);
+
+                    free(contenido);
+
+                    if (resultado < 0) {
+                        log_error(logger, "No se pudo solicitar a Kernel Memory la escritura de STDIN para el PID %u", pid);
+                    }
+
+                    /* El proceso continúa en BLOCK. Se va a desbloquear
+                     cuando Kernel Memory confirme la escritura. */
+                    break;
+                }
+                // Para SLEEP y STDOUT, la operación termina cuando la IO envía MSG_IO_FIN.
                 if (proceso != NULL) {
                     desbloquear_proceso(proceso);
-                    // log obligatorio
                     log_info(logger, "## (%d) finalizó IO y pasa a READY", proceso->pid);
                 }
 
