@@ -107,17 +107,6 @@ void esperar_cpus(int fd_servidor){
     }
 }
 
-int recibir_operacion(int fd){
-    int op;
-    int bytes = recv(fd, &op, sizeof(int), MSG_WAITALL);
-
-    if(bytes <= 0){
-        close(fd);
-        return -1;
-    }
-
-    return op;
-}
 
 void* atender_cpu(void* arg){
 
@@ -166,25 +155,127 @@ void* atender_cpu(void* arg){
 
         log_info(logger, "Esperando operacion...");
 
-        int op = recibir_operacion(fd_cliente);
+        t_paquete* paquete = paquete_recibir(fd_cliente);
 
-        if(op == -1){
+        if(paquete == NULL){
             log_error(logger, "CPU %d desconectada - FD: %d",id_cpu, fd_cliente);
             close(fd_cliente);
             return NULL;
         }
 
-        switch(op){
+        switch(paquete -> codigo_operacion){
 
-            case ESCRIBIR:
-                log_info(logger, "## Escritura de X bytes");
+            case MSG_MOV_OUT: // faltan logs obligatorios?
+            {
+
+                uint32_t pid = buffer_read_uint32(paquete->buffer);
+                uint32_t direccion = buffer_read_uint32(paquete->buffer);
+                uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+                uint32_t valor = buffer_read_uint32(paquete->buffer);
+
+                log_info(logger,"MOV_OUT recibido - PID:%u DIR:%u TAM:%u VALOR:%u",pid,direccion,tamanio,valor);
+
+                if(direccion + tamanio > tamanio_memoria) {
+                    log_error(logger,"Acceso fuera de rango");
+                    paquete_destroy(paquete);
+
+                    t_paquete* respuesta = paquete_create(MSG_RECHAZADO);
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
+                    break;
+                }
+
+                int delay = config_get_int_value(config,"MEMORY_DELAY"); //delay del config
+                usleep(delay * 1000);
+
+                memcpy((char*)memoria + direccion,&valor,tamanio);
+
+                paquete_destroy(paquete);
+
+                t_paquete* respuesta = paquete_create(MSG_OK);
+
+                paquete_enviar(respuesta,fd_cliente);
+
+                paquete_destroy(respuesta);
+
                 break;
+            }
 
-            case LEER:
-                log_info(logger, "## Lectura de X bytes");
+            case MSG_MOV_IN: 
+            {
+
+                uint32_t pid = buffer_read_uint32(paquete->buffer);
+                uint32_t direccion = buffer_read_uint32(paquete->buffer);
+                uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+
+                log_info(logger,"MOV_IN recibido - PID:%u DIR:%u TAM:%u",pid,direccion,tamanio);
+
+                uint32_t valor = 0;
+
+                if(direccion + tamanio > tamanio_memoria) {
+                    log_error(logger,"Acceso fuera de rango");
+                    paquete_destroy(paquete);
+
+                    t_paquete* respuesta = paquete_create(MSG_RECHAZADO);
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
+                    break;
+                }
+
+                int delay = config_get_int_value(config,"MEMORY_DELAY"); //delay del config
+                usleep(delay * 1000);
+
+                memcpy(&valor,(char*)memoria + direccion,tamanio);
+
+                paquete_destroy(paquete);
+
+                t_paquete* respuesta = paquete_create(MSG_OK);
+
+                buffer_add_uint32(respuesta->buffer,valor);
+
+                paquete_enviar(respuesta,fd_cliente);
+
+                paquete_destroy(respuesta);
+
                 break;
+}
+            case MSG_COPY_MEM: 
+            {
 
+                uint32_t pid = buffer_read_uint32(paquete->buffer);
+                uint32_t origen = buffer_read_uint32(paquete->buffer);
+                uint32_t destino = buffer_read_uint32(paquete->buffer);
+                uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+
+                log_info(logger,"COPY_MEM recibido - PID:%u ORIG:%u DEST:%u TAM:%u",pid,origen,destino,tamanio);
+
+                if(origen + tamanio > tamanio_memoria || destino + tamanio > tamanio_memoria) {
+                    log_error(logger,"Acceso fuera de rango");
+                    paquete_destroy(paquete);
+
+                    t_paquete* respuesta = paquete_create(MSG_RECHAZADO);
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
+                    break;
+                }
+
+                int delay = config_get_int_value(config,"MEMORY_DELAY"); //delay del config
+                usleep(delay * 1000);
+
+                memmove((char*)memoria + destino,(char*)memoria + origen,tamanio);
+
+                paquete_destroy(paquete);
+
+                t_paquete* respuesta = paquete_create(MSG_OK);
+
+                paquete_enviar(respuesta,fd_cliente);
+
+                paquete_destroy(respuesta);
+
+                break;
+            }
             default:
+                paquete_destroy(paquete);
                 log_error(logger, "Operacion desconocida - FD: %d", fd_cliente);
                 close(fd_cliente);
                 return NULL;

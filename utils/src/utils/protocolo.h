@@ -184,9 +184,5 @@ typedef struct {
     t_list* tabla_segmentos;
 } t_contexto_ejecucion;
 
-typedef enum { //estructura para operaciones de memory_stick - cpu
-    LEER = 1,
-    ESCRIBIR = 2
-} op_ms_code;
 
 #endif
