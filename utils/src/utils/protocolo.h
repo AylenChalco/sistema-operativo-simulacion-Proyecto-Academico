@@ -68,7 +68,10 @@ typedef enum {
 
     // Suspensión
     MSG_SUSPENDER_PROCESO,     // KS pide a KM que mueva segmentos a swap
-    MSG_DES_SUSPENDER_PROCESO  // KS pide a KM que traiga segmentos desde swap
+    MSG_DES_SUSPENDER_PROCESO,  // KS pide a KM que traiga segmentos desde swap
+
+    // Contexto de ejecución
+    MSG_SOLICITAR_CONTEXTO // CPU solicita su contexto de ejecución a Kernel Memory
 } t_msg_codigo;
 
 typedef enum {

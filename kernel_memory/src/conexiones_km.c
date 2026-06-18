@@ -249,28 +249,123 @@ void* atender_clientes_km(void* arg) {
                         send(fd_cliente, &largo, sizeof(uint32_t), 0); 
                     }
 
-                } else if (tipo == MSG_ACTUALIZAR_CONTEXTO) {/*
-                    
-                    t_registros_cpu registros;
-                    
-                    if (recv(fd_cliente, &registros, sizeof(t_registros_cpu), MSG_WAITALL) <= 0) {
-                        log_error(logger, "Error recibiendo registros para actualizar contexto");
-                        break;
-                    }*/
-                    uint32_t pid = buffer_read_uint32(paquete->buffer);
-                    paquete_destroy(paquete);
-                    //Por el momento, solo enviara un mensaje MSG_OK
-                    log_info(logger, "## PID: %d - Contexto actualizado", pid);
+                } else if (tipo == MSG_SOLICITAR_CONTEXTO) {
 
-                    t_msg_tipo ok = MSG_OK;
-                    send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
-                } /*else {
-                    // Para MOV_IN. MOV_OUT, COPY_MEM respondemos MSG_OK de momento
+                    uint32_t pid = buffer_read_uint32(paquete->buffer); // La CPU envía el PID del proceso cuyo contexto necesita
+
                     paquete_destroy(paquete);
-                    log_info(logger, "## Mensaje de lectura/escritura recibido: %d", tipo);
-                    t_msg_tipo ok = MSG_OK;
-                    send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
-                }   */
+
+                    t_registros_cpu registros;
+                    t_list* tabla_segmentos = NULL;
+
+                    bool contexto_encontrado = km_obtener_contexto(pid, &registros, &tabla_segmentos);
+
+                    if (!contexto_encontrado) {
+                        t_paquete* respuesta = paquete_create(MSG_RECHAZADO); // Se informa a la CPU que el PID solicitado no existe.
+
+                        buffer_add_uint32(respuesta->buffer, pid);
+
+                        paquete_enviar(respuesta, fd_cliente);
+                        paquete_destroy(respuesta);
+
+                        continue;
+                    }
+                    
+                    t_paquete* respuesta = paquete_create(MSG_OK); // Se utiliza MSG_OK para indicar que el contexto fue encontrado.
+
+                    buffer_add_uint32(respuesta->buffer, pid);
+
+                    // Se serializan los registros individualmente
+                    buffer_add_uint32(respuesta->buffer, registros.REG_PC);
+
+                    buffer_add_uint8(respuesta->buffer, registros.REG_AX);
+                    buffer_add_uint8(respuesta->buffer, registros.REG_BX);
+                    buffer_add_uint8(respuesta->buffer, registros.REG_CX);
+                    buffer_add_uint8(respuesta->buffer, registros.REG_DX);
+
+                    buffer_add_uint32(respuesta->buffer, registros.REG_EAX);
+                    buffer_add_uint32(respuesta->buffer, registros.REG_EBX);
+                    buffer_add_uint32(respuesta->buffer, registros.REG_ECX);
+                    buffer_add_uint32(respuesta->buffer, registros.REG_EDX);
+
+                    buffer_add_uint32(respuesta->buffer, registros.REG_SI);
+                    buffer_add_uint32(respuesta->buffer, registros.REG_DI);
+
+                    uint32_t cantidad_segmentos =(uint32_t) list_size(tabla_segmentos);
+
+                    buffer_add_uint32(respuesta->buffer, cantidad_segmentos);
+
+                    // Cada segmento se serializa como ID, base y límite.
+                    for (int i = 0; i < list_size(tabla_segmentos); i++) {
+
+                        t_segmento* segmento = list_get(tabla_segmentos, i);
+
+                        buffer_add_uint32(respuesta->buffer, segmento->id);
+                        buffer_add_uint32(respuesta->buffer, segmento->base);
+                        buffer_add_uint32(respuesta->buffer, segmento->limite);
+                    }
+
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
+
+                    // km_obtener_contexto() creó una copia de la tabla,
+                    // por lo que este handler debe liberarla después de enviarla.
+                    list_destroy_and_destroy_elements(tabla_segmentos, free);
+
+                    log_info(logger, "## PID: %u - Contexto enviado a CPU %u - Segmentos: %u", pid, id_cpu, cantidad_segmentos);
+
+                } else if (tipo == MSG_ACTUALIZAR_CONTEXTO) {
+                    /*
+                        El paquete debe contener:
+
+                        PID
+                        PC
+                        AX, BX, CX y DX
+                        EAX, EBX, ECX y EDX
+                        SI y DI
+                    */
+                    const uint32_t bytes_esperados = sizeof(uint32_t) + sizeof(uint32_t) + 4 * sizeof(uint8_t) + 6 * sizeof(uint32_t);
+
+                    if (paquete->buffer == NULL || paquete->buffer->size < bytes_esperados) {
+                        log_error(logger,"No se pudo actualizar el contexto: paquete incompleto");
+
+                        paquete_destroy(paquete);
+
+                        t_msg_tipo respuesta = MSG_RECHAZADO;
+
+                        send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+                        continue;
+                    }
+
+                    uint32_t pid = buffer_read_uint32(paquete->buffer);
+
+                    t_registros_cpu registros = {0};
+
+                    // Los registros se leen en el mismo orden utilizado por la CPU.
+                    registros.REG_PC =buffer_read_uint32(paquete->buffer);
+                    registros.REG_AX = buffer_read_uint8(paquete->buffer);
+                    registros.REG_BX =buffer_read_uint8(paquete->buffer);
+                    registros.REG_CX = buffer_read_uint8(paquete->buffer);
+                    registros.REG_DX = buffer_read_uint8(paquete->buffer);
+                    registros.REG_EAX = buffer_read_uint32(paquete->buffer);
+                    registros.REG_EBX = buffer_read_uint32(paquete->buffer);
+                    registros.REG_ECX = buffer_read_uint32(paquete->buffer);
+                    registros.REG_EDX = buffer_read_uint32(paquete->buffer);
+                    registros.REG_SI = buffer_read_uint32(paquete->buffer);
+                    registros.REG_DI = buffer_read_uint32(paquete->buffer);
+
+                    paquete_destroy(paquete);
+
+                    bool actualizado = km_actualizar_registros(pid, &registros);
+
+                    t_msg_tipo respuesta = actualizado ? MSG_OK : MSG_RECHAZADO;
+
+                    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+
+                    if (actualizado) {
+                        log_info(logger, "## PID: %u - Contexto actualizado - PC: %u - EAX: %u", pid, registros.REG_PC, registros.REG_EAX);
+                    }
+                }
                 
                 //agrego para probar syscalls
                 else if(tipo == MSG_MOV_OUT) {

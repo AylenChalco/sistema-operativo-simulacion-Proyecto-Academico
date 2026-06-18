@@ -176,6 +176,87 @@ char* km_get_instruccion(uint32_t pid, uint32_t pc) {
     return instruccion;
 }
 
+bool km_obtener_contexto(uint32_t pid, t_registros_cpu* registros_destino, t_list** tabla_segmentos_destino) {
+
+    if (registros_destino == NULL || tabla_segmentos_destino == NULL) {
+        log_error(logger, "## PID: %u - No se pudo obtener el contexto: parámetros inválidos", pid);
+        return false;
+    }
+
+    // Se inicializa la salida para evitar que el llamador reciba un puntero inválido.
+    *tabla_segmentos_destino = NULL;
+
+    pthread_mutex_lock(&mutex_procesos_km);
+
+    t_proceso_km* proceso = buscar_proceso(pid);
+
+    if (proceso == NULL) {
+        pthread_mutex_unlock(&mutex_procesos_km);
+
+        log_error(logger, "## PID: %u - No se pudo obtener el contexto: proceso inexistente", pid);
+
+        return false;
+    }
+
+    // Los registros no contienen punteros, por lo que pueden copiarse directamente.
+    *registros_destino = proceso->registros;
+
+    // Se crea una nueva lista para no exponer la tabla interna de Kernel Memory.
+    t_list* copia_tabla_segmentos = list_create();
+
+    for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
+        t_segmento* segmento_original = list_get(proceso->tabla_segmentos, i);
+
+        t_segmento* segmento_copia = malloc(sizeof(t_segmento));
+
+        if (segmento_copia == NULL) {
+            list_destroy_and_destroy_elements(copia_tabla_segmentos, free);
+
+            pthread_mutex_unlock(&mutex_procesos_km);
+
+            log_error(logger, "## PID: %u - No se pudo reservar memoria para copiar el contexto", pid);
+
+            return false;
+        }
+
+        segmento_copia->id = segmento_original->id;
+        segmento_copia->base = segmento_original->base;
+        segmento_copia->limite = segmento_original->limite;
+
+        list_add(copia_tabla_segmentos, segmento_copia);
+    }
+
+    *tabla_segmentos_destino = copia_tabla_segmentos;
+
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    return true;
+}
+
+bool km_actualizar_registros(uint32_t pid, const t_registros_cpu* registros_nuevos) {
+    if (registros_nuevos == NULL) {
+        log_error(logger, "## PID: %u - No se pudo actualizar el contexto: registros inválidos", pid);
+        return false;
+    }
+
+    pthread_mutex_lock(&mutex_procesos_km);
+
+    t_proceso_km* proceso = buscar_proceso(pid);
+
+    if (proceso == NULL) {
+        pthread_mutex_unlock(&mutex_procesos_km);
+        log_error(logger, "## PID: %u - No se pudo actualizar el contexto: proceso inexistente", pid);
+        return false;
+    }
+
+    // Se reemplazan únicamente los registros
+    proceso->registros = *registros_nuevos;
+
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    return true;
+}
+
 void km_agregar_memoria(uint32_t tamanio) {
     pthread_mutex_lock(&mutex_memoria_usuario);
 

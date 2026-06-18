@@ -1,10 +1,129 @@
 #include "ciclo_cpu.h"
 
 #define MOTIVO_FIN_QUANTUM 1
-#define MAX_PID_CACHE 1024
 
-static bool contexto_guardado[MAX_PID_CACHE] = { false };
-static t_registros_cpu registros_guardados[MAX_PID_CACHE];
+
+bool solicitar_contexto_a_memory(uint32_t pid, t_contexto_ejecucion* contexto) {
+    
+    if (contexto == NULL) {
+        log_error(logger, "## PID: %u - No se pudo solicitar el contexto: parámetro inválido", pid);
+        return false;
+    }
+
+    // Se solicita a Kernel Memory el contexto correspondiente al PID.
+    t_paquete* solicitud = paquete_create(MSG_SOLICITAR_CONTEXTO);
+
+    buffer_add_uint32(solicitud->buffer, pid);
+
+    paquete_enviar(solicitud, conexion_k_memory);
+    paquete_destroy(solicitud);
+
+    //Kernel Memory responde con un paquete MSG_OK o MSG_RECHAZADO.
+    t_paquete* respuesta = paquete_recibir(conexion_k_memory);
+
+    if (respuesta == NULL) {
+        log_error(logger, "## PID: %u - Kernel Memory se desconectó al solicitar el contexto", pid);
+        return false;
+    }
+
+    if (respuesta->codigo_operacion == MSG_RECHAZADO) {
+        log_error(logger, "## PID: %u - Kernel Memory rechazó la solicitud de contexto", pid);
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    if (respuesta->codigo_operacion != MSG_OK) {
+        log_error(logger, "## PID: %u - Respuesta inesperada de Kernel Memory: %u", pid, respuesta->codigo_operacion);
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    /*El contenido fijo del paquete contiene:
+        - PID
+        - PC
+        - AX, BX, CX y DX
+        - EAX, EBX, ECX y EDX
+        - SI y DI
+        - Cantidad de segmentos               */
+    const uint32_t bytes_minimos = sizeof(uint32_t) + sizeof(uint32_t) + 4 * sizeof(uint8_t) + 6 * sizeof(uint32_t) + sizeof(uint32_t);
+
+    if (respuesta->buffer == NULL || respuesta->buffer->size < bytes_minimos) {
+        log_error(logger, "## PID: %u - Kernel Memory envió un contexto incompleto", pid);
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    uint32_t pid_contexto =
+        buffer_read_uint32(respuesta->buffer);
+
+    if (pid_contexto != pid) {
+        log_error(logger, "## PID solicitado: %u - Kernel Memory devolvió el PID: %u", pid, pid_contexto);
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    t_registros_cpu registros = {0};
+
+    // Los registros se leen en el mismo orden en que Kernel Memory los envió.
+    registros.REG_PC = buffer_read_uint32(respuesta->buffer);
+    registros.REG_AX = buffer_read_uint8(respuesta->buffer);
+    registros.REG_BX = buffer_read_uint8(respuesta->buffer);
+    registros.REG_CX = buffer_read_uint8(respuesta->buffer);
+    registros.REG_DX = buffer_read_uint8(respuesta->buffer);
+    registros.REG_EAX = buffer_read_uint32(respuesta->buffer);
+    registros.REG_EBX = buffer_read_uint32(respuesta->buffer);
+    registros.REG_ECX = buffer_read_uint32(respuesta->buffer);
+    registros.REG_EDX = buffer_read_uint32(respuesta->buffer);
+    registros.REG_SI = buffer_read_uint32(respuesta->buffer);
+    registros.REG_DI = buffer_read_uint32(respuesta->buffer);
+
+    uint32_t cantidad_segmentos = buffer_read_uint32(respuesta->buffer);
+
+    uint32_t bytes_restantes = respuesta->buffer->size - respuesta->buffer->offset;
+
+    uint32_t bytes_por_segmento = 3 * sizeof(uint32_t);
+
+    if (cantidad_segmentos > bytes_restantes / bytes_por_segmento) {
+        log_error(logger, "## PID: %u - Kernel Memory envió una tabla de segmentos incompleta", pid);
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    t_list* tabla_segmentos = list_create();
+
+    if (tabla_segmentos == NULL) {
+        log_error(logger, "## PID: %u - No se pudo crear la tabla de segmentos", pid);
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    for (uint32_t i = 0; i < cantidad_segmentos; i++) {
+        t_segmento* segmento = malloc(sizeof(t_segmento));
+
+        if (segmento == NULL) {
+            log_error(logger, "## PID: %u - No se pudo reservar memoria para un segmento", pid);
+            list_destroy_and_destroy_elements(tabla_segmentos, free);
+            paquete_destroy(respuesta);
+            return false;
+        }
+
+        segmento->id = buffer_read_uint32(respuesta->buffer);
+        segmento->base = buffer_read_uint32(respuesta->buffer);
+        segmento->limite = buffer_read_uint32(respuesta->buffer);
+
+        list_add(tabla_segmentos, segmento);
+    }
+
+    contexto->pid = pid_contexto;
+    contexto->registros = registros;
+    contexto->tabla_segmentos = tabla_segmentos;
+
+    paquete_destroy(respuesta);
+
+    log_info(logger, "## PID: %u - Contexto recibido de Kernel Memory - Segmentos: %u", pid, cantidad_segmentos);
+
+    return true;
+}
 
 void ejecutar_ciclo_cpu() {
 
@@ -31,7 +150,12 @@ void ejecutar_ciclo_cpu() {
                 uint32_t pid_recibido;
 
                 //Recibe PID de Scheduler
-                recv(conexion_k_scheduler, &(pid_recibido), sizeof(uint32_t), MSG_WAITALL);
+                ssize_t bytes_pid = recv(conexion_k_scheduler, &(pid_recibido), sizeof(uint32_t), MSG_WAITALL);
+
+                if (bytes_pid != sizeof(uint32_t)) {
+                    log_error(logger, "No se pudo recibir correctamente el PID de Kernel Scheduler");
+                    return;
+                }
 
                 //Avisa a Scheduler que recibio PID correctamente
                 //t_msg_tipo mensaje_enviar = MSG_OK;
@@ -66,21 +190,16 @@ void ejecutar_ciclo_cpu() {
                 }*/
 
                 
-                 //Mientras no ese implementado MSG_SOLICITUD_CONTEXTO, usar esto
-                contexto = hardcodear_contexto_de_prueba(pid_recibido);
-
-                if (pid_recibido < MAX_PID_CACHE && contexto_guardado[pid_recibido]) {
-                    contexto.registros = registros_guardados[pid_recibido];
+                if (!solicitar_contexto_a_memory(pid_recibido, &contexto)) {
+                log_error(logger, "## PID: %u - No se pudo comenzar la ejecución porque no se obtuvo su contexto", pid_recibido);
+                return;
                 }
+
                 //---------------------------------------------------------------//
 
                 ejecutar_proceso(&contexto);
-                if (contexto.pid < MAX_PID_CACHE) {
-                    registros_guardados[contexto.pid] = contexto.registros;
-                    contexto_guardado[contexto.pid] = true;
-                }
 
-                log_info(logger, "## PID: %d - Finalizó ejecución en CPU", contexto.pid);
+                log_info(logger, "## PID: %d - Finalizó ráfaga de ejecución en CPU", contexto.pid);
 
                 list_destroy_and_destroy_elements(contexto.tabla_segmentos, free);
 
@@ -131,20 +250,23 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
             instruccion_decodeada.valor1,
             instruccion_decodeada.valor2);
 
+        bool llamada_sistema = es_syscall(instruccion_decodeada.opcode);
+
+        if (llamada_sistema) {
+            contexto->registros.REG_PC++;
+            enviar_contexto_a_memory(contexto);//espera el MSG_OK de Kernel Memory, por lo que al retornar sabemos que el contexto ya fue guardado
+        }
+
         bool incrementar_pc = execute(&instruccion_decodeada,contexto);
 
         // check_interrupt() 
+        log_info(logger, "Resultado de incremento: %d - Resultado de syscall: %d", incrementar_pc, llamada_sistema);
 
-        log_info(logger, "Resultado de incremento: %d - Resultado de syscall: %d", 
-        incrementar_pc, 
-        es_syscall(instruccion_decodeada.opcode));
-
-
-         if(incrementar_pc || es_syscall(instruccion_decodeada.opcode)) {
+        if (!llamada_sistema && incrementar_pc) {
             contexto->registros.REG_PC++;
         }
 
-        if (es_syscall(instruccion_decodeada.opcode)) {
+        if (llamada_sistema) {
             ejecutando = false;
         } else if (check_interrupt(contexto)) {
             log_warning(logger, "Cerrando ejecucion de proceso");
@@ -199,24 +321,46 @@ bool check_interrupt(t_contexto_ejecucion* contexto) {
 }
 
 void enviar_contexto_a_memory(t_contexto_ejecucion* contexto) {
+    if (contexto == NULL) {
+        log_error(logger,"No se pudo actualizar el contexto: contexto inválido");
+        return;
+    }
 
     t_paquete* paquete = paquete_create(MSG_ACTUALIZAR_CONTEXTO);
 
     buffer_add_uint32(paquete->buffer, contexto->pid);
+
+    // Los registros se serializan individualmente para evitar padding.
+    buffer_add_uint32(paquete->buffer, contexto->registros.REG_PC);
+    buffer_add_uint8(paquete->buffer,contexto->registros.REG_AX);
+    buffer_add_uint8(paquete->buffer, contexto->registros.REG_BX);
+    buffer_add_uint8(paquete->buffer, contexto->registros.REG_CX);
+    buffer_add_uint8(paquete->buffer, contexto->registros.REG_DX);
+    buffer_add_uint32(paquete->buffer, contexto->registros.REG_EAX);
+    buffer_add_uint32(paquete->buffer, contexto->registros.REG_EBX);
+    buffer_add_uint32(paquete->buffer, contexto->registros.REG_ECX);
+    buffer_add_uint32(paquete->buffer, contexto->registros.REG_EDX);
+    buffer_add_uint32(paquete->buffer, contexto->registros.REG_SI);
+    buffer_add_uint32(paquete->buffer, contexto->registros.REG_DI);
+
     paquete_enviar(paquete, conexion_k_memory);
-    
-    /*Adjuntar contexto en el paquete*/
     paquete_destroy(paquete);
 
     t_msg_tipo respuesta;
-    recv(conexion_k_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
+
+    ssize_t bytes_recibidos = recv(conexion_k_memory, &respuesta, sizeof(t_msg_tipo), MSG_WAITALL);
+
+    if (bytes_recibidos != sizeof(t_msg_tipo)) {
+        log_error(logger, "Kernel Memory se desconectó al actualizar el contexto");
+        return;
+    }
 
     if (respuesta != MSG_OK) {
-        log_error(logger, "Kernel Memory no confirmó actualización de contexto");
+        log_error(logger, "Kernel Memory no confirmó la actualización del contexto");
+        return;
     }
-    else{
-        log_info(logger, "Kernel Memory confirmo actualizacion de contexto");
-    }
+
+    log_info(logger,"## PID: %u - Kernel Memory confirmó la actualización del contexto", contexto->pid);
 }
 
 void avisar_interrupcion_a_scheduler(uint32_t pid, uint32_t motivo) {
@@ -236,52 +380,10 @@ bool es_syscall(t_opcode opcode) {
            opcode == MUTEX_CREATE ||
            opcode == MUTEX_LOCK ||
            opcode == MUTEX_UNLOCK ||
+           opcode == INIT_PROC ||
            opcode == EXIT;
 }
 
-//## Inicilizo contexto con valores nulos, para pruebas
-t_contexto_ejecucion hardcodear_contexto_de_prueba(uint32_t pid_recibido){
-    t_contexto_ejecucion contexto;
-
-    contexto.pid = pid_recibido;
-
-    contexto.registros.REG_PC = 0;
-    contexto.registros.REG_AX = 0;
-    contexto.registros.REG_BX = 0;
-    contexto.registros.REG_CX = 0;
-    contexto.registros.REG_DX = 0;
-
-    contexto.registros.REG_EAX = 0;
-    contexto.registros.REG_EBX = 0;
-    contexto.registros.REG_ECX = 0;
-    contexto.registros.REG_EDX = 0;
-
-    contexto.registros.REG_SI = 0;
-    contexto.registros.REG_DI = 0;
-
-    contexto.tabla_segmentos = list_create();
-
-    t_segmento* s0 = malloc(sizeof(t_segmento));
-    s0->id = 0;
-    s0->base = 0;
-    s0->limite = 100;
-    list_add(contexto.tabla_segmentos, s0);
-
-    t_segmento* s1 = malloc(sizeof(t_segmento));
-    s1->id = 1;
-    s1->base = 100;
-    s1->limite = 100;
-    list_add(contexto.tabla_segmentos, s1);
-
-    t_segmento* s2 = malloc(sizeof(t_segmento));
-    s2->id = 2;
-    s2->base = 200;
-    s2->limite = 50;
-    list_add(contexto.tabla_segmentos, s2);
-    
-    return contexto;
-
-}
 
 char* opcode_to_string(t_opcode opcode) {
 
