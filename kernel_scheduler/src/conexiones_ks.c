@@ -332,7 +332,10 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: IO_STDOUT", pid);
                     bloquear_proceso(proceso);
-                    enviar_stdout_a_io(pid, dir_logica, tamano);
+
+                    if (solicitar_lectura_stdout_a_km(pid, dir_logica, tamano) < 0) {
+                        log_error(logger, "No se pudo solicitar a Kernel Memory la lectura para STDOUT del PID %u", pid);
+                    }
                 }
 
                 buffer_destroy(buffer);
@@ -613,6 +616,43 @@ void* atender_km(void* arg) {
                 log_error(logger, "## BSOD - Memoria corrupta detectada");
                 finalizar_todos_los_procesos();
                 exit(EXIT_FAILURE);
+                break;
+            }
+            
+            case MSG_KM_LEER_DATOS: {
+                t_buffer* buffer = buffer_recibir(fd_kernel_memory);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir la respuesta de lectura para STDOUT");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                uint32_t resultado = buffer_read_uint32(buffer);
+
+                if (resultado == 0) {
+                    log_error(logger, "Kernel Memory no pudo leer los datos para STDOUT del PID %u", pid);
+                    buffer_destroy(buffer);
+                    break;
+                }
+
+                uint32_t tamanio = buffer_read_uint32(buffer);
+                void* contenido = malloc(tamanio);
+
+                if (contenido == NULL && tamanio > 0) {
+                    log_error(logger, "No se pudo reservar memoria para la respuesta de STDOUT");
+                    buffer_destroy(buffer);
+                    break;
+                }
+
+                buffer_read(buffer, contenido, tamanio);
+                buffer_destroy(buffer);
+
+                if (enviar_stdout_a_io(pid, contenido, tamanio) < 0) {
+                    log_error(logger, "No se pudo enviar el contenido de STDOUT a IO para el PID %u", pid);
+                }
+
+                free(contenido);
                 break;
             }
 

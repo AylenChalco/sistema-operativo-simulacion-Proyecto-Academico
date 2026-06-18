@@ -414,18 +414,13 @@ void bloquear_proceso_por_memoria(t_proceso* proceso) {
         t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
 
         if (cpu->fd == fd_cpu_reservada) {
-            cpu->ocupada = true; //marcada como ocupada para evitar que el planificador le asigne otro proceso mientras espera.
+            cpu->ocupada = true;
             cpu->esperando_respuesta_memoria = true;
             break;
         }
     }
 
     pthread_mutex_unlock(&mutex_cpus);
-    /*
-    La principal diferencia con bloquear_proceso() es que aca no se libera la cpu, por eso:
-        - No se llama a liberar_cpu(), ya que esa CPU está reservada.
-        - No se incia el timer de suspensión porque esta espera pertenece a una syscall de memoria sincrónica y la CPU sigue asociada al PID.
-     */
 }
 
 bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {

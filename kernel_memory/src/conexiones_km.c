@@ -198,6 +198,47 @@ void* atender_clientes_km(void* arg) {
 
                     paquete_enviar(respuesta, fd_cliente);
                     paquete_destroy(respuesta);
+                } else if (tipo == MSG_KM_LEER_DATOS) {
+                    t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                    if (buffer == NULL) {
+                        log_error(logger, "No se pudo recibir la solicitud de lectura para STDOUT");
+                        continue;
+                    }
+
+                    uint32_t pid = buffer_read_uint32(buffer);
+                    uint32_t direccion = buffer_read_uint32(buffer);
+                    uint32_t tamanio = buffer_read_uint32(buffer);
+
+                    buffer_destroy(buffer);
+
+                    void* contenido = malloc(tamanio);
+
+                    if (contenido == NULL && tamanio > 0) {
+                        log_error(logger, "No se pudo reservar memoria para la lectura de STDOUT");
+                        continue;
+                    }
+
+                    /*
+                    * Esta función todavía debe conectarse con la implementación
+                    * real de lectura de Memory Stick.
+                    */
+                    bool lectura_correcta = km_leer_datos(pid, direccion, tamanio, contenido);
+
+                    t_paquete* respuesta = paquete_create(MSG_KM_LEER_DATOS);
+
+                    buffer_add_uint32(respuesta->buffer, pid);
+                    buffer_add_uint32(respuesta->buffer, lectura_correcta ? 1 : 0);
+
+                    if (lectura_correcta) {
+                        buffer_add_uint32(respuesta->buffer, tamanio);
+                        buffer_add(respuesta->buffer, contenido, tamanio);
+                    }
+
+                    paquete_enviar(respuesta, fd_cliente);
+
+                    paquete_destroy(respuesta);
+                    free(contenido);
                 }
             }
           

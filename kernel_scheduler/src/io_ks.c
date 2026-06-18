@@ -111,9 +111,7 @@ int enviar_sleep_a_io(uint32_t pid, uint32_t tiempo_ms) {
     return 0; 
 }
 
-int enviar_stdout_a_io(uint32_t pid, uint32_t dir_logica, uint32_t tamano) {
-    (void) dir_logica; //no es necesario para checkpoint 2
-
+int enviar_stdout_a_io(uint32_t pid, const void* contenido, uint32_t tamanio) {
     int fd_io = obtener_fd_io(IO_STDOUT);
 
     if (fd_io < 0) {
@@ -121,32 +119,40 @@ int enviar_stdout_a_io(uint32_t pid, uint32_t dir_logica, uint32_t tamano) {
         return -1;
     }
 
-    char* contenido = calloc(tamano + 1, sizeof(char));
-
-    if (contenido == NULL) {
-        log_error(logger, "No se pudo reservar memoria para contenido STDOUT");
+    if (contenido == NULL && tamanio > 0) {
+        log_error(logger, "Contenido inválido para STDOUT");
         return -1;
     }
 
-    const char* mock = "STDOUT_MOCK";
-    uint32_t largo_mock = strlen(mock);
-    uint32_t a_copiar = tamano < largo_mock ? tamano : largo_mock;
-
-    memcpy(contenido, mock, a_copiar);
-
-    int resultado = 0;
-
     if (enviar_codigo(fd_io, MSG_IO_STDOUT) < 0 ||
         enviar_uint32(fd_io, pid) < 0 ||
-        enviar_uint32(fd_io, tamano) < 0 ||
-        enviar_todo(fd_io, contenido, tamano) < 0) {
-        log_error(logger, "No se pudo enviar la peticion STDOUT a IO");
-        resultado = -1;
+        enviar_uint32(fd_io, tamanio) < 0 ||
+        enviar_todo(fd_io, (void*) contenido, tamanio) < 0) {
+
+        log_error(logger, "No se pudo enviar la petición STDOUT a IO");
+
+        return -1;
     }
 
-    free(contenido);
+    return 0;
+}
 
-    return resultado;
+int solicitar_lectura_stdout_a_km(uint32_t pid, uint32_t direccion, uint32_t tamanio) {
+    t_paquete* paquete = paquete_create(MSG_KM_LEER_DATOS);
+
+    if (paquete == NULL) {
+        log_error(logger, "No se pudo crear el paquete de lectura para STDOUT");
+        return -1;
+    }
+
+    buffer_add_uint32(paquete->buffer, pid);
+    buffer_add_uint32(paquete->buffer, direccion);
+    buffer_add_uint32(paquete->buffer, tamanio);
+
+    paquete_enviar(paquete, fd_kernel_memory);
+    paquete_destroy(paquete);
+
+    return 0;
 }
 
 int enviar_stdin_a_io(uint32_t pid, uint32_t dir_logica, uint32_t tamano) {

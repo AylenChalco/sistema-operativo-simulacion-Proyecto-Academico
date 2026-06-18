@@ -56,12 +56,16 @@ typedef enum {
     MSG_INTERRUPCION,
     MSG_SEG_FAULT,
 
-     // Memoria
+    // Memoria
     MSG_MEMORIA_DISPONIBLE,    
     MSG_MEMORIA_CORRUPTA,      // BSOD
     MSG_FIN_COMPACTACION,   
     MSG_DESALOJO_CONFIRMADO,
     MSG_INICIAR_COMPACTACION,  
+
+    // Accesos de IO a memoria
+    MSG_KM_LEER_DATOS,
+    MSG_KM_ESCRIBIR_DATOS,
 
     // Ejecución
     MSG_EJECUTAR_PROCESO,  
