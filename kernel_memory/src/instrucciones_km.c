@@ -509,3 +509,22 @@ bool km_eliminar_segmento(uint32_t pid, uint32_t id_segmento) {
 
     return true;
 }
+
+bool km_leer_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, void* destino) {
+    /*
+        Implementación temporal.
+        Todavía falta leer los bytes reales desde los Memory Sticks.
+     */
+    log_warning(logger, "Lectura pendiente de Memory Stick - PID: %u - Dirección: %u - Tamaño: %u", pid, direccion_logica, tamanio);
+    return false;
+}
+
+bool km_escribir_datos(uint32_t pid, uint32_t direccion, uint32_t tamanio, const void* contenido) {
+    /*
+        Implementación temporal.
+        Todavía falta escribir los bytes reales en los Memory Sticks.
+     */
+    log_warning(logger, "Escritura pendiente de Memory Stick - PID: %u - Dirección: %u - Tamaño: %u", pid, direccion, tamanio);
+
+    return false;
+}
