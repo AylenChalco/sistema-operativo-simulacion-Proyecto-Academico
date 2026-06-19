@@ -12,6 +12,7 @@ t_instruccion decode(char* linea){
     instru_aux.valor2 = 0;
 
     instru_aux.archivo = NULL;
+    instru_aux.nombre_mutex = NULL;
 
     char** partes = string_split(linea," ");
 
@@ -28,6 +29,13 @@ t_instruccion decode(char* linea){
         }
         if(partes[2] != NULL && es_numero(partes[2])){
             instru_aux.valor1 = (uint32_t) strtoul(partes[2], NULL, 10);  // prioridad
+        }
+    }
+    else if (instru_aux.opcode == MUTEX_CREATE || instru_aux.opcode == MUTEX_LOCK || instru_aux.opcode == MUTEX_UNLOCK) {
+        if (partes[1] != NULL){ 
+            instru_aux.nombre_mutex = strdup(partes[1]);// El nombre del Mutex es una cadena (no un registro de CPU)
+        } else {
+            log_error(logger, "La instrucción de Mutex no contiene un nombre");
         }
     }
     else if(partes[1] != NULL && es_numero(partes[1])){
@@ -200,9 +208,6 @@ t_registro_handler convertir_registro(char* registro) {
 
     if(strcmp(registro, "DI") == 0)
         return DI;
-    
-    if(strcmp(registro, "MUTEX_1") == 0)
-        return MUTEX_1;
     
     else{
         log_error(logger, "Registro desconocido");

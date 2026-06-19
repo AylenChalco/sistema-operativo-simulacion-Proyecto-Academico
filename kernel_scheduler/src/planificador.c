@@ -388,6 +388,38 @@ void desbloquear_proceso(t_proceso* proceso) {
     pthread_mutex_unlock(&mutex_cond_ready);
 }
 
+void reencolar_proceso_despues_de_syscall(t_proceso* proceso) {
+    if (proceso == NULL || proceso->estado != EXEC) return;
+    int fd_cpu_anterior = proceso->fd_cpu;
+
+    // El proceso terminó la syscall y deja el estado EXEC.
+    pthread_mutex_lock(&mutex_exec);
+    list_remove_element(lista_exec, proceso);
+    pthread_mutex_unlock(&mutex_exec);
+
+    proceso->fd_cpu = -1;
+    proceso_transicion(proceso, READY);
+
+    // Se vuelve a insertar según el algoritmo de planificación activo.
+    pthread_mutex_lock(&mutex_ready);
+
+    if (algoritmo_activo == CMN) {
+        t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
+        queue_push(cola, proceso);
+    } else {
+        queue_push(cola_ready, proceso);
+    }
+
+    pthread_mutex_unlock(&mutex_ready);
+
+    if (fd_cpu_anterior != -1) liberar_cpu(fd_cpu_anterior);
+
+    // Se despierta al planificador de corto plazo.
+    pthread_mutex_lock(&mutex_cond_ready);
+    pthread_cond_signal(&cond_ready);
+    pthread_mutex_unlock(&mutex_cond_ready);
+}
+
 void bloquear_proceso_por_memoria(t_proceso* proceso) {
 
     if (proceso == NULL || proceso->fd_cpu == -1) {// Una syscall de memoria solo puede realizarse si el proceso existe y tiene una CPU actualmente asignada.

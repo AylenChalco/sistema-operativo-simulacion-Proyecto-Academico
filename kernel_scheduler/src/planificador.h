@@ -101,5 +101,6 @@ void finalizar_todos_los_procesos();
 t_algoritmo obtener_algoritmo();
 void bloquear_proceso_por_memoria(t_proceso* proceso);
 bool reanudar_proceso_en_misma_cpu(t_proceso* proceso);
+void reencolar_proceso_despues_de_syscall(t_proceso* proceso);
 
 #endif

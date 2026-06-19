@@ -272,7 +272,8 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
             log_warning(logger, "Cerrando ejecucion de proceso");
             ejecutando = false;
         }
-        
+        free(instruccion_decodeada.archivo);
+        free(instruccion_decodeada.nombre_mutex);
         free(instruccion);
     }
 }

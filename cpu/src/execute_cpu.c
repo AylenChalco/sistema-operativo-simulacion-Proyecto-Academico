@@ -426,11 +426,53 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
         }
         case MUTEX_CREATE:
         case MUTEX_LOCK:
-        case MUTEX_UNLOCK:
+        case MUTEX_UNLOCK: {
+            if (instruccion->nombre_mutex == NULL) {
+                log_error(logger, "No se pudo enviar la syscall de Mutex: nombre inválido - PID: %u", contexto->pid);
+                return false;
+            }
+
+            t_msg_tipo codigo_mensaje;
+            const char* nombre_syscall;
+
+            switch (instruccion->opcode) {
+                case MUTEX_CREATE:
+                    codigo_mensaje = MSG_MUTEX_CREATE;
+                    nombre_syscall = "MUTEX_CREATE";
+                    break;
+
+                case MUTEX_LOCK:
+                    codigo_mensaje = MSG_MUTEX_LOCK;
+                    nombre_syscall = "MUTEX_LOCK";
+                    break;
+
+                case MUTEX_UNLOCK:
+                    codigo_mensaje = MSG_MUTEX_UNLOCK;
+                    nombre_syscall = "MUTEX_UNLOCK";
+                    break;
+
+                default:
+                    log_error(logger, "Opcode de Mutex inesperado");
+                    return false;
+            }
+
+            t_paquete* paquete = paquete_create(codigo_mensaje);
+
+            buffer_add_uint32(paquete->buffer, contexto->pid);
+            buffer_add_string(paquete->buffer, instruccion->nombre_mutex);
+
+            paquete_enviar(paquete, conexion_k_scheduler);
+            paquete_destroy(paquete);
+
+            log_info(logger, "Syscall %s enviada al Kernel Scheduler - PID: %u - Mutex: %s", nombre_syscall, contexto->pid, instruccion->nombre_mutex);
+
+            return false;
+        }
+
         case EXIT: {
             t_msg_tipo tipo = MSG_EXIT;
 
-            send(conexion_k_scheduler, &tipo, sizeof(tipo), 0);
+            send(conexion_k_scheduler, &tipo, sizeof(t_msg_tipo), 0);
             send(conexion_k_scheduler, &(contexto->pid), sizeof(uint32_t), 0);
 
             log_info(logger, "Syscall EXIT enviada al Kernel Scheduler - PID: %u", contexto->pid);

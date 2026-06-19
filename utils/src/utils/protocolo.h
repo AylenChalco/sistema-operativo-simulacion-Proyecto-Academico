@@ -108,8 +108,7 @@ typedef enum{
     ECX,
     EDX,
     SI,
-    DI,
-    MUTEX_1,
+    DI
 } t_registro_handler;
 
 typedef struct {
@@ -165,9 +164,12 @@ typedef struct {
 
     t_registro_handler reg1;
     t_registro_handler reg2;
+
     uint32_t valor1;// inmediato (SET, JNZ)
     uint32_t valor2;  
+
     char* archivo;
+    char* nombre_mutex;
 
 } t_instruccion;
 
