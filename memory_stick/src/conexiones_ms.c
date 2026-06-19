@@ -21,31 +21,18 @@ int conectar_kernel_memory(){
         return -1;
     }
  
-    //envio tamaño de memoria:
-    uint32_t tam = (uint32_t)tamanio_memoria;
-    if(send(fd_kernel_memory, &tam, sizeof(uint32_t), 0) <= 0){
-        log_error(logger, "No se pudo enviar tamanio de memoria a Kernel Memory");
-        close(fd_kernel_memory);
-        return -1;
-    }
+    t_paquete* paquete = paquete_create(MSG_REGISTRAR_STICK);
 
-    //envio puerto:
-    uint32_t largo_puerto = strlen(puerto_escucha) + 1; // +1 para incluir el '\0'
+        buffer_add_uint32(paquete->buffer, (uint32_t)tamanio_memoria);
+        buffer_add_string(paquete->buffer, puerto_escucha);
+        //Agregar mas parametros
 
-    if (send(fd_kernel_memory, &largo_puerto, sizeof(uint32_t), 0) <= 0) {
-        log_error(logger, "No se pudo enviar el largo del puerto a Kernel Memory");
-        close(fd_kernel_memory);
-        return -1;
-    }
-    if(send(fd_kernel_memory, puerto_escucha, largo_puerto, 0) <= 0){
-        log_error(logger, "No se pudo enviar puerto a Kernel Memory");
-        close(fd_kernel_memory);
-        return -1;
-    }
+        paquete_enviar(paquete, fd_kernel_memory);
+        paquete_destroy(paquete);
 
-    log_info(logger, "## Conectado a Kernel Memory");
-    return fd_kernel_memory;
-}
+        log_info(logger, "## Conectado a Kernel Memory");
+        return fd_kernel_memory;
+    }   
 
 
 static bool rango_memoria_valido(uint32_t direccion, uint32_t tamanio) { //Verifica que el rango solicitado se encuentre dentro de la memoria reservada por el MS

@@ -569,43 +569,28 @@ void* atender_clientes_km(void* arg) {
         }
 
         case MSG_HANDSHAKE_MEMORY_STICK: {
-            uint32_t tam_memoria;
-            char* puerto_stick;
+            
 
-            if(recv(fd_cliente, &tam_memoria, sizeof(uint32_t), MSG_WAITALL) <= 0){
-                log_error(logger, "No se pudo recibir tamanio de Memory Stick");
+            t_paquete* paquete = paquete_recibir(fd_cliente);
+
+            if(paquete == NULL){
+                log_error(logger, "No se pudo recibir informacion de Memory Stick");
                 close(fd_cliente);
-                return NULL;
+                    return NULL;
             }
 
-            uint32_t largo_puerto;
-            if (recv(fd_cliente, &largo_puerto, sizeof(uint32_t), MSG_WAITALL) <= 0) {
-                log_error(logger, "No se pudo recibir el largo del puerto de Memory Stick");
-                close(fd_cliente);
-                return NULL;
-            }
-
-            puerto_stick = malloc(largo_puerto + 1);
-            if (puerto_stick == NULL) {
-                log_error(logger, "No se pudo reservar memoria para el puerto de Memory Stick");
-                close(fd_cliente);
-                return NULL;
-            }
-
-            if (recv(fd_cliente, puerto_stick, largo_puerto, MSG_WAITALL) <= 0) {
-                log_error(logger, "No se pudo recibir el puerto de Memory Stick");
-                free(puerto_stick);
-                close(fd_cliente);
-                return NULL;
-            }
+            uint32_t tam_memoria = buffer_read_uint32(paquete->buffer);
+            char* puerto_stick = buffer_read_string(paquete->buffer);
             
             // El Memory Stick informará su tamaño al conectarse 
             log_info(logger, "## Memory Stick de %u bytes Conectada", tam_memoria);
             log_info(logger, "##FD: %u - PUERTO: %s", fd_cliente, puerto_stick);
 
-            km_registrar_memory_stick(fd_cliente,tam_memoria, puerto_stick, largo_puerto);
+            km_registrar_memory_stick(fd_cliente,tam_memoria, puerto_stick, strlen(puerto_stick) + 1);
 
             km_agregar_memoria(tam_memoria);
+
+            paquete_destroy(paquete);
 
             break;
         }
