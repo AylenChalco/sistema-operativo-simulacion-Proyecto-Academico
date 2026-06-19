@@ -28,15 +28,11 @@ t_direccion_fisica traducir_direccion(t_contexto_ejecucion* contexto,uint32_t di
     return resultado;
 }
 
-void enviar_seg_fault(t_contexto_ejecucion* contexto) {
-
-    t_paquete* paquete = paquete_create(MSG_SEG_FAULT);
-
-    buffer_add_uint32(paquete->buffer, contexto->pid);
-
-    paquete_enviar(paquete, conexion_k_scheduler);
-
-    paquete_destroy(paquete);
+void enviar_seg_fault(t_contexto_ejecucion* contexto) { //Lo cambio para que no se mande todo el paquete, ya que scheduler lo recibe con este formato(y era mucho quilombo cambiarlo en ks)
+    t_msg_tipo tipo = MSG_SEG_FAULT;
+    // Se envía el código de operación seguido directamente por el PID
+    send(conexion_k_scheduler, &tipo, sizeof(t_msg_tipo), 0);
+    send(conexion_k_scheduler, &(contexto->pid), sizeof(uint32_t), 0);
 }
 
 t_segmento* obtener_segmento(t_contexto_ejecucion* contexto,uint32_t id_segmento){
