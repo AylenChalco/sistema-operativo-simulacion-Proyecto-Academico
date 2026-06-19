@@ -57,4 +57,8 @@ bool km_compactar(t_mover_rango_fisico mover_rango);
 bool km_leer_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, void* destino);
 bool km_escribir_datos(uint32_t pid, uint32_t direccion, uint32_t tamanio, const void* contenido);
 
+bool km_leer_fisica(uint32_t direccion_fisica, uint32_t tamanio, void* destino);
+bool km_escribir_fisica(uint32_t direccion_fisica, uint32_t tamanio, const void* contenido);
+bool km_mover_rango_fisico(uint32_t direccion_origen, uint32_t direccion_destino, uint32_t tamanio);
+
 #endif

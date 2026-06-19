@@ -26,6 +26,7 @@ typedef struct {
     uint32_t tamanio;
     char* puerto;
     uint32_t largo_puerto;
+    pthread_mutex_t mutex_socket; //Para que solo un hilo de km use simultaneamente el mismo socket
 } t_memory_stick;
 
 extern t_list* lista_memory_sticks;

@@ -40,12 +40,6 @@ static bool notificar_fin_compactacion(int fd_kernel_scheduler) {
     return true;
 }
 
-//Función provicional hasta que Memory stick pueda leer y escribir
-static bool mover_rango_fisico_pendiente(uint32_t direccion_origen, uint32_t direccion_destino, uint32_t tamanio) {
-    log_warning(logger, "Movimiento físico pendiente - Origen: %u - Destino: %u - Tamaño: %u", direccion_origen,direccion_destino, tamanio);
-    return false;
-}
-
 
 void* atender_clientes_km(void* arg) {
     int fd_cliente = *(int*)arg;
@@ -131,7 +125,7 @@ void* atender_clientes_km(void* arg) {
                                 break;
                             }
                             //La compactación actualizará las tablas de segmentos cuando el movimiento físico se complete correctamente.
-                            bool compactacion_correcta = km_compactar(mover_rango_fisico_pendiente);
+                            bool compactacion_correcta = km_compactar(km_mover_rango_fisico);
 
                             t_resultado_crear_segmento resultado_reintento = KM_SEGMENTO_ERROR;
 
@@ -444,62 +438,73 @@ void* atender_clientes_km(void* arg) {
 
                     send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
 
-                    if (actualizado) {
+                    if (actualizado)
                         log_info(logger, "## PID: %u - Contexto actualizado - PC: %u - EAX: %u", pid, registros.REG_PC, registros.REG_EAX);
-                    }
+
                 }
                 
                 //agrego para probar syscalls
-                else if(tipo == MSG_MOV_OUT) {
-
+                else if (tipo == MSG_MOV_OUT) {
                     uint32_t pid = buffer_read_uint32(paquete->buffer);
                     uint32_t direccion = buffer_read_uint32(paquete->buffer);
                     uint32_t tamanio = buffer_read_uint32(paquete->buffer);
                     uint32_t valor = buffer_read_uint32(paquete->buffer);
 
-                    log_info(logger,"MOV_OUT recibido - PID:%u DIR:%u TAM:%u VALOR:%u",pid,direccion,tamanio,valor);
-
                     paquete_destroy(paquete);
 
-                    t_paquete* respuesta = paquete_create(MSG_OK);
+                    bool escritura_correcta = km_escribir_fisica(direccion, tamanio, &valor);
+
+                    t_paquete* respuesta = paquete_create(escritura_correcta ? MSG_OK : MSG_RECHAZADO);
+
                     paquete_enviar(respuesta, fd_cliente);
                     paquete_destroy(respuesta);
-                }
-                else if(tipo == MSG_MOV_IN) {
 
+                    if (escritura_correcta)
+                        log_info(logger, "## PID: %u - Escritura - Dir. Física: %u - Tamaño: %u", pid, direccion, tamanio);
+                }
+                else if (tipo == MSG_MOV_IN) {
                     uint32_t pid = buffer_read_uint32(paquete->buffer);
                     uint32_t direccion = buffer_read_uint32(paquete->buffer);
                     uint32_t tamanio = buffer_read_uint32(paquete->buffer);
 
-                    log_info(logger,"MOV_IN recibido - PID:%u DIR:%u TAM:%u",pid,direccion,tamanio);
-
                     paquete_destroy(paquete);
 
-                    t_paquete* respuesta = paquete_create(MSG_OK);
+                    uint32_t valor = 0;
 
-                    uint32_t valor_prueba = 777;
+                    bool lectura_correcta = km_leer_fisica(direccion, tamanio, &valor);
 
-                    buffer_add_uint32(respuesta->buffer, valor_prueba);
+                    t_paquete* respuesta = paquete_create(lectura_correcta ? MSG_OK : MSG_RECHAZADO);
+
+                    if (lectura_correcta) buffer_add_uint32(respuesta->buffer, valor);
 
                     paquete_enviar(respuesta, fd_cliente);
                     paquete_destroy(respuesta);
+
+                    if (lectura_correcta)
+                        log_info(logger, "## PID: %u - Lectura - Dir. Física: %u - Tamaño: %u", pid, direccion, tamanio);
+                    
                 }
 
-                else if(tipo == MSG_COPY_MEM) {
-
+                else if (tipo == MSG_COPY_MEM) {
                     uint32_t pid = buffer_read_uint32(paquete->buffer);
                     uint32_t origen = buffer_read_uint32(paquete->buffer);
                     uint32_t destino = buffer_read_uint32(paquete->buffer);
                     uint32_t tamanio = buffer_read_uint32(paquete->buffer);
 
-                    log_info(logger,"COPY_MEM recibido - PID:%u ORIG:%u DEST:%u TAM:%u",pid,origen,destino,tamanio);
-
                     paquete_destroy(paquete);
 
-                    t_paquete* respuesta = paquete_create(MSG_OK);
+                    bool copia_correcta = km_mover_rango_fisico(origen, destino, tamanio);
+
+                    t_paquete* respuesta = paquete_create(copia_correcta ? MSG_OK : MSG_RECHAZADO);
+
                     paquete_enviar(respuesta, fd_cliente);
                     paquete_destroy(respuesta);
+
+                    if (copia_correcta) 
+                        log_info(logger, "## PID: %u - COPY_MEM - Origen: %u - Destino: %u - Tamaño: %u", pid, origen, destino, tamanio);
+                    
                 }
+
                 else if(tipo == MSG_SEG_FAULT) {
 
                     uint32_t pid = buffer_read_uint32(paquete->buffer);

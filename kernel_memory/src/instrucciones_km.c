@@ -267,11 +267,20 @@ void km_registrar_memory_stick(int fd, uint32_t tamanio, char* puerto, uint32_t 
 
     t_memory_stick* ms = malloc(sizeof(t_memory_stick));
 
+    if (ms == NULL) {
+        pthread_mutex_unlock(&mutex_memory_sticks);
+        log_error(logger, "No se pudo reservar memoria para registrar el Memory Stick");
+        return;
+    }
+
     ms->fd = fd;
     ms->base_global = memoria_total;
     ms->tamanio = tamanio;
     ms->puerto = puerto;
     ms->largo_puerto = largo_puerto;
+
+    
+    pthread_mutex_init(&ms->mutex_socket, NULL); //Cada stick protege independientemente su conexión
 
     list_add(lista_memory_sticks, ms); //eliminar esta lista cuando se cierra el programa?donde?
 
@@ -530,6 +539,183 @@ bool km_eliminar_segmento(uint32_t pid, uint32_t id_segmento) {
     log_info(logger, "## PID: %u - Segmento Eliminado %u", pid, id_segmento);
 
     return true;
+}
+
+
+static t_memory_stick* buscar_stick_y_bloquear(uint32_t direccion_fisica) {
+    pthread_mutex_lock(&mutex_memory_sticks);
+
+    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+        t_memory_stick* stick = list_get(lista_memory_sticks, i);
+
+        uint64_t inicio = stick->base_global;
+        uint64_t fin = inicio + stick->tamanio;
+
+        if ((uint64_t) direccion_fisica >= inicio && (uint64_t) direccion_fisica < fin) {
+            //Se bloquea el socket antes de liberar la lista para impedir que otra petición utilice la misma conexión
+            pthread_mutex_lock(&stick->mutex_socket);
+            pthread_mutex_unlock(&mutex_memory_sticks);
+            return stick;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_memory_sticks);
+    return NULL;
+}
+
+static bool leer_fragmento_stick(t_memory_stick* stick, uint32_t direccion_local, uint32_t tamanio, void* destino) {
+    t_paquete* solicitud = paquete_create(MSG_MS_LEER_DATOS);
+
+    buffer_add_uint32(solicitud->buffer, direccion_local);
+    buffer_add_uint32(solicitud->buffer, tamanio);
+
+    paquete_enviar(solicitud, stick->fd);
+    paquete_destroy(solicitud);
+
+    t_paquete* respuesta = paquete_recibir(stick->fd);
+
+    pthread_mutex_unlock(&stick->mutex_socket);
+
+    if (respuesta == NULL || respuesta->codigo_operacion != MSG_OK || respuesta->buffer == NULL || respuesta->buffer->size < sizeof(uint32_t)) {
+        if (respuesta != NULL) {
+            paquete_destroy(respuesta);
+        }
+        return false;
+    }
+
+    uint32_t tamanio_recibido = buffer_read_uint32(respuesta->buffer);
+    uint32_t bytes_disponibles = respuesta->buffer->size - respuesta->buffer->offset;
+
+    if (tamanio_recibido != tamanio || bytes_disponibles < tamanio_recibido) {
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    if (tamanio_recibido > 0) buffer_read(respuesta->buffer, destino, tamanio_recibido);
+
+    paquete_destroy(respuesta);
+    return true;
+}
+
+static bool escribir_fragmento_stick(t_memory_stick* stick, uint32_t direccion_local, uint32_t tamanio, const void* contenido) {
+    t_paquete* solicitud = paquete_create(MSG_MS_ESCRIBIR_DATOS);
+
+    buffer_add_uint32(solicitud->buffer, direccion_local);
+    buffer_add_uint32(solicitud->buffer, tamanio);
+
+    if (tamanio > 0) {
+        buffer_add(solicitud->buffer, (void*) contenido, tamanio);
+    }
+
+    paquete_enviar(solicitud, stick->fd);
+    paquete_destroy(solicitud);
+
+    t_paquete* respuesta = paquete_recibir(stick->fd);
+
+    pthread_mutex_unlock(&stick->mutex_socket);
+
+    if (respuesta == NULL) return false;
+
+    bool escritura_correcta = respuesta->codigo_operacion == MSG_OK;
+
+    paquete_destroy(respuesta);
+    return escritura_correcta;
+}
+
+bool km_leer_fisica(uint32_t direccion_fisica, uint32_t tamanio, void* destino) {
+    if (tamanio == 0) return true;
+    if (destino == NULL) return false;
+
+    uint32_t bytes_leidos = 0;
+
+    while (bytes_leidos < tamanio) {
+        uint32_t direccion_actual =
+            direccion_fisica + bytes_leidos;
+
+        t_memory_stick* stick =
+            buscar_stick_y_bloquear(direccion_actual);
+
+        if (stick == NULL) {
+            log_error(logger, "No existe un Memory Stick para la dirección física %u", direccion_actual);
+            return false;
+        }
+
+        uint32_t direccion_local = direccion_actual - stick->base_global;
+        uint32_t espacio_en_stick = stick->tamanio - direccion_local;
+        uint32_t bytes_pendientes = tamanio - bytes_leidos;
+        uint32_t tamanio_fragmento = bytes_pendientes < espacio_en_stick ? bytes_pendientes : espacio_en_stick;
+
+        bool lectura_correcta = leer_fragmento_stick(stick, direccion_local, tamanio_fragmento, (char*) destino + bytes_leidos);
+
+        if (!lectura_correcta) {
+            log_error(logger, "Error leyendo Memory Stick - Dirección física: %u - Tamaño: %u", direccion_actual, tamanio_fragmento);
+            return false;
+        }
+
+        bytes_leidos += tamanio_fragmento;
+    }
+
+    return true;
+}
+
+bool km_escribir_fisica(uint32_t direccion_fisica, uint32_t tamanio, const void* contenido) {
+    if (tamanio == 0) return true;
+    if (contenido == NULL) return false;
+
+    uint32_t bytes_escritos = 0;
+
+    while (bytes_escritos < tamanio) {
+        uint32_t direccion_actual = direccion_fisica + bytes_escritos;
+
+        t_memory_stick* stick = buscar_stick_y_bloquear(direccion_actual);
+
+        if (stick == NULL) {
+            log_error(logger, "No existe un Memory Stick para la dirección física %u", direccion_actual);
+            return false;
+        }
+
+        uint32_t direccion_local = direccion_actual - stick->base_global;
+        uint32_t espacio_en_stick = stick->tamanio - direccion_local;
+        uint32_t bytes_pendientes = tamanio - bytes_escritos;
+        uint32_t tamanio_fragmento = bytes_pendientes < espacio_en_stick ? bytes_pendientes : espacio_en_stick;
+
+        bool escritura_correcta = escribir_fragmento_stick(stick, direccion_local, tamanio_fragmento, (const char*) contenido + bytes_escritos);
+
+        if (!escritura_correcta) {
+            log_error(logger, "Error escribiendo Memory Stick - Dirección física: %u - Tamaño: %u", direccion_actual, tamanio_fragmento);
+            return false;
+        }
+
+        bytes_escritos += tamanio_fragmento;
+    }
+
+    return true;
+}
+
+bool km_mover_rango_fisico(uint32_t direccion_origen, uint32_t direccion_destino, uint32_t tamanio) {
+    if (tamanio == 0 || direccion_origen == direccion_destino) {
+        return true;
+    }
+
+    void* contenido = malloc(tamanio);
+
+    if (contenido == NULL) {
+        log_error(logger, "No se pudo reservar memoria para mover %u bytes", tamanio);
+        return false;
+    }
+
+    bool lectura_correcta = km_leer_fisica(direccion_origen, tamanio, contenido);
+
+    if (!lectura_correcta) {
+        free(contenido);
+        return false;
+    }
+
+    bool escritura_correcta = km_escribir_fisica(direccion_destino, tamanio, contenido);
+
+    free(contenido);
+
+    return escritura_correcta;
 }
 
 bool km_leer_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, void* destino) {

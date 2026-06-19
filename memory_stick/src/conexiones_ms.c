@@ -47,28 +47,140 @@ int conectar_kernel_memory(){
     return fd_kernel_memory;
 }
 
-void* escuchar_kernel(void* arg){
-    int fd_kernel = *(int*)arg;
+
+static bool rango_memoria_valido(uint32_t direccion, uint32_t tamanio) { //Verifica que el rango solicitado se encuentre dentro de la memoria reservada por el MS
+    uint64_t fin = (uint64_t) direccion + tamanio;
+    return fin <= (uint64_t) tamanio_memoria;
+}
+
+static void responder_a_kernel(int fd_kernel, t_msg_tipo codigo) {//confirmar escrituras o informar errores a KM(mediante el código)
+    t_paquete* respuesta = paquete_create(codigo);
+
+    paquete_enviar(respuesta, fd_kernel);
+    paquete_destroy(respuesta);
+}
+
+void* escuchar_kernel(void* arg) {
+    int fd_kernel = *(int*) arg;
     free(arg);
 
-    t_msg_tipo tipo;
+    while (1) {
+        t_paquete* paquete = paquete_recibir(fd_kernel);
 
-    while(1){
-        ssize_t bytes = recv(fd_kernel, &tipo, sizeof(t_msg_tipo), MSG_WAITALL);
-
-        if(bytes == 0){
-            log_warning(logger, "Kernel Memory cerro la conexion");
-            exit(EXIT_FAILURE); 
+        if (paquete == NULL) {
+            log_error(logger, "Kernel Memory cerró la conexión");
+            exit(EXIT_FAILURE);
         }
 
-        if(bytes < 0){
-            log_error(logger, "Error en conexion con Kernel Memory");
-            exit(EXIT_FAILURE);
+        switch (paquete->codigo_operacion) {
+            case MSG_MS_LEER_DATOS: {
+            /*  La lectura debe contener: 
+                    1. Dirección local dentro del Stick
+                    2. Cantidad de bytes a leer           */
+                if (paquete->buffer == NULL || paquete->buffer->size < 2 * sizeof(uint32_t)) {
+                    log_error(logger, "Solicitud de lectura incompleta");
+
+                    paquete_destroy(paquete);
+                    responder_a_kernel(fd_kernel, MSG_RECHAZADO);
+                    break;
+                }
+
+                uint32_t direccion = buffer_read_uint32(paquete->buffer);
+                uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+
+                if (!rango_memoria_valido(direccion, tamanio)) { //Se rechaza la operación si intenta acceder fuera de la memoria reservada por este stick
+                    log_error(logger, "Lectura fuera de rango - Dirección: %u - Tamaño: %u", direccion, tamanio);
+                    paquete_destroy(paquete);
+                    responder_a_kernel(fd_kernel, MSG_RECHAZADO);
+                    break;
+                }
+
+                void* contenido = NULL;
+
+                if (tamanio > 0) {
+                    contenido = malloc(tamanio);
+
+                    if (contenido == NULL) {
+                        log_error(logger, "No se pudo reservar memoria para la lectura");
+                        paquete_destroy(paquete);
+                        responder_a_kernel(fd_kernel, MSG_RECHAZADO);
+                        break;
+                    }
+                    memcpy(contenido, (char*) memoria + direccion, tamanio); // La dirección recibida es local a este stick, por eso se usa como offset
+                }
+
+                int delay = config_get_int_value(config, "MEMORY_DELAY");
+                usleep(delay * 1000);
+
+                t_paquete* respuesta = paquete_create(MSG_OK);
+
+                buffer_add_uint32(respuesta->buffer, tamanio);
+
+                if (tamanio > 0) {
+                    buffer_add(respuesta->buffer, contenido, tamanio);
+                }
+
+                paquete_destroy(paquete);
+
+                paquete_enviar(respuesta, fd_kernel);
+                paquete_destroy(respuesta);
+
+                free(contenido);
+
+                log_info(logger, "## Lectura de %u bytes", tamanio);
+                break;
+            }
+
+            case MSG_MS_ESCRIBIR_DATOS: {
+                /*  Una escritura debe contener:
+                        1. Dirección local dentro del Stick.
+                        2. Cantidad de bytes
+                        3. Contenido a escribir       */
+                if (paquete->buffer == NULL || paquete->buffer->size < 2 * sizeof(uint32_t)) {
+                    log_error(logger, "Solicitud de escritura incompleta");
+                    paquete_destroy(paquete);
+                    responder_a_kernel(fd_kernel, MSG_RECHAZADO);
+                    break;
+                }
+
+                uint32_t direccion = buffer_read_uint32(paquete->buffer);
+                uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+
+                uint32_t bytes_restantes =
+                    paquete->buffer->size - paquete->buffer->offset;
+
+                if (bytes_restantes < tamanio || !rango_memoria_valido(direccion, tamanio)) {
+                    log_error(logger, "Escritura inválida - Dirección: %u - Tamaño: %u", direccion, tamanio);
+                    paquete_destroy(paquete);
+                    responder_a_kernel(fd_kernel, MSG_RECHAZADO);
+                    break;
+                }
+
+                if (tamanio > 0) {
+                    void* origen = (char*) paquete->buffer->stream + paquete->buffer->offset;
+                    memcpy((char*) memoria + direccion, origen, tamanio);
+                }
+
+                int delay = config_get_int_value(config, "MEMORY_DELAY");
+                usleep(delay * 1000);
+
+                paquete_destroy(paquete);
+                responder_a_kernel(fd_kernel, MSG_OK);
+
+                log_info(logger, "## Escritura de %u bytes", tamanio);
+                break;
+            }
+
+            default:
+                log_warning(logger, "Operación desconocida recibida desde Kernel Memory: %u", paquete->codigo_operacion);
+                paquete_destroy(paquete);
+                responder_a_kernel(fd_kernel, MSG_RECHAZADO);
+                break;
         }
     }
 
     return NULL;
-    }
+}
 
 void iniciar_escucha_kernel(int fd_kernel){
     pthread_t hilo;

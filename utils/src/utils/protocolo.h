@@ -70,6 +70,10 @@ typedef enum {
     MSG_KM_LEER_DATOS,
     MSG_KM_ESCRIBIR_DATOS,
 
+    // Operaciones entre Kernel Memory y Memory Stick
+    MSG_MS_LEER_DATOS,
+    MSG_MS_ESCRIBIR_DATOS,
+
     // Ejecución
     MSG_EJECUTAR_PROCESO,  
 
