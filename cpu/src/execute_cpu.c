@@ -1,6 +1,7 @@
 #include "execute_cpu.h"
 
-bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
+bool execute(t_instruccion* instruccion, t_contexto_ejecucion* contexto, bool* hubo_segmentation_fault) {
+    *hubo_segmentation_fault = false; //Por defecto, la instrucción no produce un segmentation fault.
 
     switch(instruccion->opcode) {
         case NOOP:
@@ -23,16 +24,25 @@ bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
         case JNZ:
             return ejecutar_jnz(instruccion,contexto);
 
-        case MOV_IN:    //al implementar MMU van a cambiar movin movout y copymem, 
-            ejecutar_mov_in(instruccion, contexto);
+        case MOV_IN:
+            if (!ejecutar_mov_in(instruccion, contexto)) {
+                *hubo_segmentation_fault = true;
+                return false;
+            }
             return true;
 
         case MOV_OUT:
-            ejecutar_mov_out(instruccion, contexto);
+            if (!ejecutar_mov_out(instruccion, contexto)) {
+                *hubo_segmentation_fault = true;
+                return false;
+            }
             return true;
 
         case COPY_MEM:
-            ejecutar_copy_mem(instruccion, contexto);
+            if (!ejecutar_copy_mem(instruccion, contexto)) {
+                *hubo_segmentation_fault = true;
+                return false;
+            }
             return true;
         case INIT_PROC:
             ejecutar_init_proc(instruccion, contexto);
@@ -196,7 +206,7 @@ bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 }
 
 
-void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+bool ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     uint32_t dir_logica = leer_registro(contexto, SI);
 
@@ -204,9 +214,8 @@ void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto)
 
     t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro_destino.tamanio, tamanio_maximo_segmento);
 
-    if(dir.segmentation_fault) {
-        enviar_seg_fault(contexto);
-        return;
+    if (dir.segmentation_fault) {
+        return false; // Se informa al ciclo de instrucción que debe finalizar la ráfaga
     }
 
     t_paquete* paquete = paquete_create(MSG_MOV_IN);
@@ -228,10 +237,12 @@ void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto)
     paquete_destroy(respuesta);
 
     log_info(logger,"PID: %u - Acción: LEER - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
+
+    return true;
 }
 
 
-void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+bool ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     uint32_t dir_logica = leer_registro(contexto, DI);
 
@@ -239,9 +250,8 @@ void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
 
     t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro.tamanio, tamanio_maximo_segmento);
 
-    if(dir.segmentation_fault) {
-        enviar_seg_fault(contexto);
-        return;
+    if (dir.segmentation_fault) {
+        return false; //Se informa al ciclo de instrucción que debe finalizar la ráfaga
     }
 
     uint32_t valor = leer_registro(contexto, instruccion->reg1);
@@ -266,10 +276,12 @@ void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
     paquete_destroy(respuesta);
 
     log_info(logger,"PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
+
+    return true;
 }
 
 
-void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+bool ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     uint32_t tamanio = leer_registro(contexto, instruccion->reg1);
 
@@ -281,9 +293,8 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
     t_direccion_fisica destino = traducir_direccion(contexto,destino_logico,tamanio, tamanio_maximo_segmento);
 
-    if(origen.segmentation_fault || destino.segmentation_fault) {
-        enviar_seg_fault(contexto);
-        return;
+    if (origen.segmentation_fault || destino.segmentation_fault) {
+        return false; //El origen o el destino se encuentra fuera de los límites del segmento
     }
 
     t_paquete* paquete = paquete_create(MSG_COPY_MEM);
@@ -307,6 +318,8 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
     log_info(logger,"PID: %u - COPY_MEM - Origen: %u - Destino: %u - Tamaño: %u",
             contexto->pid,origen.direccion_fisica,destino.direccion_fisica,tamanio);
+
+    return true;
 }
 
 bool ejecutar_init_proc(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {

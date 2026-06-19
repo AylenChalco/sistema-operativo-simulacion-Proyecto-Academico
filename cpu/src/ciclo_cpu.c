@@ -257,18 +257,30 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
             enviar_contexto_a_memory(contexto);//espera el MSG_OK de Kernel Memory, por lo que al retornar sabemos que el contexto ya fue guardado
         }
 
-        bool incrementar_pc = execute(&instruccion_decodeada,contexto);
+        bool hubo_segmentation_fault = false;
+        bool incrementar_pc = execute(&instruccion_decodeada, contexto, &hubo_segmentation_fault);
+
+        if (hubo_segmentation_fault) {
+            log_error(logger, "## PID: %u - Segmentation Fault", contexto->pid);
+            enviar_contexto_a_memory(contexto); // Se guarda el contexto antes de que el Scheduler finalice el proceso
+            enviar_seg_fault(contexto);// Se informa al Scheduler para que finalice el proceso
+            ejecutando = false;
+        }
 
         // check_interrupt() 
         log_info(logger, "Resultado de incremento: %d - Resultado de syscall: %d", incrementar_pc, llamada_sistema);
 
-        if (!llamada_sistema && incrementar_pc) {
+        if (!hubo_segmentation_fault && !llamada_sistema && incrementar_pc) {
             contexto->registros.REG_PC++;
         }
 
-        if (llamada_sistema) {
+        if (hubo_segmentation_fault) {
+            // La rafaga ya debe finalizar y no se deben revisar interrupciones
+        }
+        else if (llamada_sistema) {
             ejecutando = false;
-        } else if (check_interrupt(contexto)) {
+        }
+        else if (check_interrupt(contexto)) {
             log_warning(logger, "Cerrando ejecucion de proceso");
             ejecutando = false;
         }
