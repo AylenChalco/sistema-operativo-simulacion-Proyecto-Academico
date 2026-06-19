@@ -508,7 +508,31 @@ void* atender_clientes_km(void* arg) {
 
                     paquete_destroy(paquete);
                 }
-                         
+
+                else if (tipo == MSG_SOLICITAR_LISTA_STICKS) {
+
+                    paquete_destroy(paquete);
+
+                    t_paquete* respuesta = paquete_create(MSG_LISTA_STICKS);
+
+                    pthread_mutex_lock(&mutex_memory_sticks);
+
+                    uint32_t cantidad_sticks = (uint32_t) list_size(lista_memory_sticks);
+                    buffer_add_uint32(respuesta->buffer, cantidad_sticks);
+
+                    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+                        t_memory_stick* stick = list_get(lista_memory_sticks, i);
+                        buffer_add_string(respuesta->buffer, stick->puerto);
+                    }
+
+                    pthread_mutex_unlock(&mutex_memory_sticks);
+
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
+
+                    log_info(logger, "## Lista de Memory Sticks enviada a CPU %u - Cantidad: %u", id_cpu, cantidad_sticks);
+                }
+
             }
 
             break;

@@ -61,9 +61,90 @@ void cerrar_conexiones(){
         log_info(logger, "Conexion Kernel Memory cerrada");
     }
 
-    if (conexion_m_stick != -1) {
-        close(conexion_m_stick);
-        log_info(logger, "Conexion Memory Stick cerrada");
-    }
+    cerrar_conexiones_sticks(lista_sticks);
 
 } 
+
+t_list* solicitar_lista_sticks(int fd_kernel_memory) {
+
+    t_paquete* pedido = paquete_create(MSG_SOLICITAR_LISTA_STICKS);
+    paquete_enviar(pedido, fd_kernel_memory);
+    paquete_destroy(pedido);
+
+    t_paquete* respuesta = paquete_recibir(fd_kernel_memory);
+
+    if (respuesta == NULL) {
+        log_error(logger, "No se pudo recibir la lista de Memory Sticks");
+        return NULL;
+    }
+
+    if (respuesta->codigo_operacion != MSG_LISTA_STICKS) {
+        log_error(logger, "Respuesta inesperada al pedir lista de sticks: %u", respuesta->codigo_operacion);
+        paquete_destroy(respuesta);
+        return NULL;
+    }
+
+    uint32_t cantidad_sticks = buffer_read_uint32(respuesta->buffer);
+
+    t_list* lista_sticks = list_create();
+
+    for (uint32_t i = 0; i < cantidad_sticks; i++) {
+        char* puerto = buffer_read_string(respuesta->buffer); // ya viene con malloc adentro
+
+        t_stick_info* stick = malloc(sizeof(t_stick_info));
+        stick->puerto = puerto;
+
+        list_add(lista_sticks, stick);
+    }
+
+    paquete_destroy(respuesta);
+
+    log_info(logger, "## Lista de Memory Sticks recibida - Cantidad: %u", cantidad_sticks);
+
+    return lista_sticks;
+}
+
+bool conectar_a_sticks(t_list* lista_sticks, char* ip_stick, int id_cpu) {
+
+    for (int i = 0; i < list_size(lista_sticks); i++) {
+        t_stick_info* stick = list_get(lista_sticks, i);
+
+        // 1. Conectar + handshake (esto ya hace: crear_conexion, enviar_handshake, recibir_confirmacion)
+        int fd = conectar_y_handshake_stick(ip_stick, stick->puerto);
+
+        if (fd < 0) {
+            log_error(logger, "No se pudo conectar al Memory Stick en puerto %s", stick->puerto);
+            return false; // abortamos todo el programa, como pediste
+        }
+
+        // 2. Enviar el ID de este CPU al stick
+        enviar_id(id_cpu, fd, "MEMORY STICK");
+
+        // 3. Guardar el fd en la estructura para usarlo después
+        stick->fd = fd;
+
+        log_info(logger, "## Conectado a Memory Stick - Puerto: %s - FD: %d", stick->puerto, fd);
+    }
+
+    return true;
+}
+
+void cerrar_conexiones_sticks(t_list* lista_sticks) {
+    if (lista_sticks == NULL) return;
+
+    for (int i = 0; i < list_size(lista_sticks); i++) {
+        t_stick_info* stick = list_get(lista_sticks, i);
+        if (stick->fd > 0) {
+            close(stick->fd);
+        }
+    }
+}
+
+void enviar_id(uint32_t id, int socket, char* nombre_modulo){
+    if (send(socket, &id, sizeof(id), 0) <= 0) {
+        log_error(logger, "Error de Envio de ID %d a %s ", id, nombre_modulo );
+        exit(EXIT_FAILURE);
+    }
+
+    log_info(logger, "Envio exitoso de ID a %s", nombre_modulo);
+}

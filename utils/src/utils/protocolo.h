@@ -34,6 +34,9 @@ typedef enum {
     MSG_CREAR_PROCESO,   
 
     // CPU - KM 
+    MSG_SOLICITAR_LISTA_STICKS,  
+    MSG_LISTA_STICKS,              
+
     MSG_MOV_IN,
     MSG_MOV_OUT,
     MSG_COPY_MEM,
