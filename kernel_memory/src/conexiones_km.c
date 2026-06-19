@@ -457,12 +457,7 @@ void* atender_clientes_km(void* arg) {
                     uint32_t tamanio = buffer_read_uint32(paquete->buffer);
                     uint32_t valor = buffer_read_uint32(paquete->buffer);
 
-                    log_info(logger,
-                        "MOV_OUT recibido - PID:%u DIR:%u TAM:%u VALOR:%u",
-                        pid,
-                        direccion,
-                        tamanio,
-                        valor);
+                    log_info(logger,"MOV_OUT recibido - PID:%u DIR:%u TAM:%u VALOR:%u",pid,direccion,tamanio,valor);
 
                     paquete_destroy(paquete);
 
@@ -476,11 +471,7 @@ void* atender_clientes_km(void* arg) {
                     uint32_t direccion = buffer_read_uint32(paquete->buffer);
                     uint32_t tamanio = buffer_read_uint32(paquete->buffer);
 
-                    log_info(logger,
-                        "MOV_IN recibido - PID:%u DIR:%u TAM:%u",
-                        pid,
-                        direccion,
-                        tamanio);
+                    log_info(logger,"MOV_IN recibido - PID:%u DIR:%u TAM:%u",pid,direccion,tamanio);
 
                     paquete_destroy(paquete);
 
@@ -501,12 +492,7 @@ void* atender_clientes_km(void* arg) {
                     uint32_t destino = buffer_read_uint32(paquete->buffer);
                     uint32_t tamanio = buffer_read_uint32(paquete->buffer);
 
-                    log_info(logger,
-                        "COPY_MEM recibido - PID:%u ORIG:%u DEST:%u TAM:%u",
-                        pid,
-                        origen,
-                        destino,
-                        tamanio);
+                    log_info(logger,"COPY_MEM recibido - PID:%u ORIG:%u DEST:%u TAM:%u",pid,origen,destino,tamanio);
 
                     paquete_destroy(paquete);
 
@@ -518,9 +504,7 @@ void* atender_clientes_km(void* arg) {
 
                     uint32_t pid = buffer_read_uint32(paquete->buffer);
 
-                    log_error(logger,
-                        "SEG_FAULT recibido para PID %u",
-                        pid);
+                    log_error(logger,"SEG_FAULT recibido para PID %u",pid);
 
                     paquete_destroy(paquete);
                 }

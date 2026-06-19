@@ -194,23 +194,7 @@ bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     return true;
 }
-/*
-void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
-    // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
-    t_paquete* paquete = paquete_create(MSG_MOV_IN); //Despues entraran mas datos al paquete
-    paquete_enviar(paquete, conexion_k_memory);
-    paquete_destroy(paquete);
-    
-    //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
-    t_msg_tipo tipo;
-    recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
-    if(tipo != MSG_OK) {
-        log_error(logger,"Kernel Memory no respondió OK en MOV_IN");}
-    else{
-        log_info(logger, "MOV_IN realizado");
-    }
-}*/
 
 void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
@@ -246,23 +230,6 @@ void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto)
     log_info(logger,"PID: %u - Acción: LEER - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
 }
 
-/*
-void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
-  
-    // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
-    t_paquete* paquete = paquete_create(MSG_MOV_OUT); //Despues entraran mas datos al paquete
-    paquete_enviar(paquete, conexion_k_memory);
-    paquete_destroy(paquete);
-
-    //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
-    t_msg_tipo tipo;
-    recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
-    if(tipo != MSG_OK) {
-        log_error(logger,"Kernel Memory no respondió OK en MOV_IN");}
-    else{
-        log_info(logger, "MOV_OUT realizado");
-    }
-}*/
 
 void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
@@ -301,23 +268,6 @@ void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
     log_info(logger,"PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
 }
 
-/*
-void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
-
-    // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
-    t_paquete* paquete = paquete_create(MSG_COPY_MEM); //Despues entraran mas datos al paquete
-    paquete_enviar(paquete, conexion_k_memory);
-    paquete_destroy(paquete); 
- 
-     //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
-    t_msg_tipo tipo;
-    recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
-    if(tipo != MSG_OK) {
-        log_error(logger,"Kernel Memory no respondió OK en COPY_MEM");}
-    else{
-        log_info(logger, "COPY_MEM realizado");
-    }
-}*/
 
 void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
