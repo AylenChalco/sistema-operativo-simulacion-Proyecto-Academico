@@ -540,6 +540,8 @@ void* atender_clientes_km(void* arg) {
             // El Memory Stick informará su tamaño al conectarse 
             log_info(logger, "## Memory Stick de %u bytes Conectada", tam_memoria);
 
+            km_registrar_memory_stick(fd_cliente,tam_memoria);
+
             km_agregar_memoria(tam_memoria);
 
             break;

@@ -11,6 +11,7 @@ static uint32_t memoria_total = 0;
 void km_init() {
     lista_procesos_km = list_create();
     lista_huecos_libres = list_create();
+    lista_memory_sticks = list_create();
 }
 
 static uint32_t _match_pid;  // variable auxiliar para el pid a buscar
@@ -255,6 +256,21 @@ bool km_actualizar_registros(uint32_t pid, const t_registros_cpu* registros_nuev
     pthread_mutex_unlock(&mutex_procesos_km);
 
     return true;
+}
+
+void km_registrar_memory_stick(int fd,uint32_t tamanio){
+    pthread_mutex_lock(&mutex_memory_sticks);
+
+    t_memory_stick* ms = malloc(sizeof(t_memory_stick));
+
+    ms->fd = fd;
+    ms->base_global = memoria_total;
+    ms->tamanio = tamanio;
+
+    list_add(lista_memory_sticks, ms);
+
+    pthread_mutex_unlock(&mutex_memory_sticks);
+
 }
 
 void km_agregar_memoria(uint32_t tamanio) {

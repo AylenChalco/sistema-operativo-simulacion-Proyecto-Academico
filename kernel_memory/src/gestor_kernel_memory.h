@@ -20,5 +20,16 @@ extern char* log_level_str;
 extern t_log* logger;
 extern t_config* config;
 
+typedef struct {
+    int fd;
+    uint32_t base_global;
+    uint32_t tamanio;
+} t_memory_stick;
+
+extern t_list* lista_memory_sticks;
+extern pthread_mutex_t mutex_memory_sticks;
+
+
+
 
 #endif
