@@ -33,6 +33,7 @@ typedef enum {
 typedef struct {
     uint32_t  pid;
     uint32_t  prioridad;
+    uint32_t  prioridad_original; //por si hay herencia
     t_estado  estado;
     int       fd_cpu;        // fd de la CPU que lo está ejecutando (-1 si no ejecuta)
     long      tiempo_bloqueo; // timestamp de cuando entró a BLOCK (para mediano plazo)
@@ -81,12 +82,14 @@ extern pthread_mutex_t mutex_cond_memoria;
 // --- SUSPENSION TIME
 extern int suspension_timeout;
 
+extern bool queue_preemption;
 // --- Funciones ---
 void planificador_init(t_algoritmo algoritmo, int quantum, int num_colas, char** algoritmos_colas);
 void proceso_transicion(t_proceso* proceso, t_estado nuevo_estado);
 void* hilo_largo_plazo(void* arg);
 void* hilo_corto_plazo(void* arg);
 void* hilo_mediano_plazo(void* arg);
+bool cola_usa_quantum(uint32_t prioridad);
 char* estado_to_string(t_estado estado);
 void bloquear_proceso(t_proceso* proceso);
 void desbloquear_proceso(t_proceso* proceso);
@@ -101,5 +104,7 @@ void finalizar_todos_los_procesos();
 t_algoritmo obtener_algoritmo();
 void bloquear_proceso_por_memoria(t_proceso* proceso);
 bool reanudar_proceso_en_misma_cpu(t_proceso* proceso);
+void intentar_desalojo_por_prioridad(t_proceso* recien_llegado);
+void cambiar_prioridad(t_proceso* proceso, uint32_t nueva_prioridad);
 
 #endif

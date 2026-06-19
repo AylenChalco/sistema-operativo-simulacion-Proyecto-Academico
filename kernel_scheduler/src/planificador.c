@@ -38,6 +38,8 @@ pthread_cond_t cond_desalojos_compactacion = PTHREAD_COND_INITIALIZER;
 // SUSPENSION TIME
 int suspension_timeout;
 
+bool queue_preemption = false;
+
 // --- Semáforo para despertar la memoria ---
 pthread_cond_t  cond_memoria       = PTHREAD_COND_INITIALIZER;
 pthread_mutex_t mutex_cond_memoria = PTHREAD_MUTEX_INITIALIZER;
@@ -45,6 +47,10 @@ pthread_mutex_t mutex_cond_memoria = PTHREAD_MUTEX_INITIALIZER;
 // algoritmo activo
 static t_algoritmo algoritmo_activo;
 static int         quantum_ms;
+
+// para las colas del cmn
+t_algoritmo* algoritmos_por_cola = NULL;
+int          cantidad_colas = 0;
 
 // Contador para asignar PID
 static uint32_t proximo_pid = 0;
@@ -145,8 +151,15 @@ void planificador_init(t_algoritmo algoritmo, int quantum, int num_colas, char**
 
     if (algoritmo == CMN) {
         colas_multinivel = list_create();
+        cantidad_colas = num_colas;
+        algoritmos_por_cola = malloc(num_colas * sizeof(t_algoritmo));
         for (int i = 0; i < num_colas; i++) {
             list_add(colas_multinivel, queue_create());
+            if (strcmp(algoritmos_colas[i], "RR") == 0) {
+                algoritmos_por_cola[i] = RR;
+            } else {
+                algoritmos_por_cola[i] = FIFO;
+            }
         }
     }
 
@@ -192,6 +205,7 @@ void* hilo_largo_plazo(void* arg) {
             queue_push(cola_ready, proceso);
             pthread_mutex_unlock(&mutex_ready);
         }
+        intentar_desalojo_por_prioridad(proceso);
 
         // despertar al planificador de corto plazo
         pthread_mutex_lock(&mutex_cond_ready);
@@ -201,6 +215,14 @@ void* hilo_largo_plazo(void* arg) {
     return NULL;
 }
 
+bool cola_usa_quantum(uint32_t prioridad) {
+    if (algoritmo_activo == CMN) {
+        if (prioridad < (uint32_t) cantidad_colas)
+            return algoritmos_por_cola[prioridad] == RR;
+        return false;   // prioridad fuera de rango: no debería pasar
+    }
+    return algoritmo_activo == RR;
+}
 
 void* hilo_corto_plazo(void* arg) {
     while (1) {
@@ -303,8 +325,8 @@ void* hilo_corto_plazo(void* arg) {
 
         pthread_mutex_unlock(&mutex_compactacion);
 
-        // Si es RR o CMN, lanzar timer de quantum
-        if (algoritmo_activo == RR || algoritmo_activo == CMN) {
+        // Lanzar timer de quantum solo si la cola del proceso usa RR
+        if (cola_usa_quantum(proceso->prioridad)) {
             pthread_t hilo;
             pthread_create(&hilo, NULL, hilo_timer_quantum, proceso);
             pthread_detach(hilo);
@@ -381,6 +403,8 @@ void desbloquear_proceso(t_proceso* proceso) {
         queue_push(cola_ready, proceso);
     }
     pthread_mutex_unlock(&mutex_ready);
+
+    intentar_desalojo_por_prioridad(proceso);
 
     // despertar al corto plazo
     pthread_mutex_lock(&mutex_cond_ready);
@@ -480,6 +504,77 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
     return true;
 }
 
+void intentar_desalojo_por_prioridad(t_proceso* recien_llegado) {
+    // Solo en CMN y con desalojo entre colas habilitado
+    if (obtener_algoritmo() != CMN || !queue_preemption) return;
+    uint32_t pid_victima = 0;
+    uint32_t prioridad_victima = 0;
+    int      fd_victima = -1;
+    bool     hay_victima = false;
+
+    pthread_mutex_lock(&mutex_exec);
+    t_proceso* victima = NULL;
+    for (int i = 0; i < list_size(lista_exec); i++) {
+        t_proceso* p = list_get(lista_exec, i);
+        if (victima == NULL || p->prioridad > victima->prioridad) {
+            victima = p;
+        }
+    }
+    if (victima != NULL) {
+        pid_victima       = victima->pid;
+        prioridad_victima = victima->prioridad;
+        fd_victima        = victima->fd_cpu;
+        hay_victima       = true;
+    }
+    pthread_mutex_unlock(&mutex_exec);
+
+    if (!hay_victima || prioridad_victima <= recien_llegado->prioridad) {
+        return;
+    }
+
+    //log obli.
+    log_info(logger,
+        "## (%u) Prioridad: %u - Desalojado por cola más prioritaria por el proceso %u con prioridad %u",
+        pid_victima, prioridad_victima, recien_llegado->pid, recien_llegado->prioridad);
+
+    pthread_mutex_lock(&mutex_cpus);
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+        if (cpu->fd == fd_victima && !cpu->interrupcion_pendiente) {
+            cpu->interrupcion_pendiente = true;
+            cpu->desalojo_prioridad_pendiente = true;
+
+            t_msg_tipo interrupcion = MSG_INTERRUPCION;
+            send(cpu->fd, &interrupcion, sizeof(t_msg_tipo), 0);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_cpus);
+}
+
+void cambiar_prioridad(t_proceso* proceso, uint32_t nueva_prioridad) {
+    if (proceso->prioridad == nueva_prioridad) return; 
+
+    // log obli.
+    log_info(logger, "## %d Cambio de prioridad: %d - %d",
+             proceso->pid, proceso->prioridad, nueva_prioridad);
+
+    // hay que mover el proc. de la cola de menos a la de mas priori
+    if (proceso->estado == READY && algoritmo_activo == CMN) {
+        pthread_mutex_lock(&mutex_ready);
+
+        t_queue* cola_vieja = list_get(colas_multinivel, proceso->prioridad);
+        list_remove_element(cola_vieja->elements, proceso);
+
+        t_queue* cola_nueva = list_get(colas_multinivel, nueva_prioridad);
+        queue_push(cola_nueva, proceso);
+
+        pthread_mutex_unlock(&mutex_ready);
+    }
+
+    proceso->prioridad = nueva_prioridad;
+}
+
 // Crea un proceso nuevo en memoria
 t_proceso* proceso_crear(uint32_t prioridad, char* path) {
     pthread_mutex_lock(&mutex_pid);
@@ -489,6 +584,7 @@ t_proceso* proceso_crear(uint32_t prioridad, char* path) {
     t_proceso* p = malloc(sizeof(t_proceso));
     p->pid       = pid;
     p->prioridad = prioridad;
+    p->prioridad_original = prioridad;
     p->estado    = NEW;
     p->fd_cpu    = -1;
     p->path      = strdup(path);

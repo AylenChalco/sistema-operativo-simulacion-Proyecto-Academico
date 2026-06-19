@@ -53,6 +53,13 @@ void mutex_lock(t_proceso* proceso, char* nombre) {
         m->dueño = proceso;
         log_info(logger, "## (%d) Toma el Mutex %s", proceso->pid, nombre);
     } else {
+        
+        //si el que está en el mutex tiene menos prioridad, se le cambia la prioridad al de mayor hasta que desaloje por
+        //la herencia de prioridades
+        if (obtener_algoritmo() == CMN && proceso->prioridad < m->dueño->prioridad) {
+            cambiar_prioridad(m->dueño, proceso->prioridad);
+        }
+        
         // tomado, bloqueamos al proceso y lo metemos en cola del mutex
         queue_push(m->cola_espera, proceso);
         bloquear_proceso(proceso);
@@ -79,6 +86,11 @@ void mutex_unlock(t_proceso* proceso, char* nombre) {
 
     log_info(logger, "## (%d) Libera el Mutex %s", proceso->pid, nombre);
     m->dueño = NULL;
+
+    //si el proceso heredo vuelve a la prioridad original.
+    if (obtener_algoritmo() == CMN) {
+        cambiar_prioridad(proceso, proceso->prioridad_original);
+    }
 
     // si hay alguien esperando, se lo damos
     if (!queue_is_empty(m->cola_espera)) {

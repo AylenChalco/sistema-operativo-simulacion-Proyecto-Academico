@@ -14,6 +14,7 @@ typedef struct {
     bool      ocupada;
     bool interrupcion_pendiente;
     bool desalojo_compactacion_pendiente;
+    bool desalojo_prioridad_pendiente; 
     bool esperando_respuesta_memoria;
 } t_cpu_conectada;
 

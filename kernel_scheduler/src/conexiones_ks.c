@@ -67,6 +67,7 @@ void* atender_conexion(void* arg) {
             cpu->ocupada = false;
             cpu->interrupcion_pendiente = false;
             cpu->desalojo_compactacion_pendiente = false;
+            cpu->desalojo_prioridad_pendiente = false;
             cpu->esperando_respuesta_memoria = false;
 
 
@@ -194,6 +195,13 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
                 //paquete_destroy(paquete);
                 free(path);
+
+                if (padre != NULL) {
+                    t_msg_tipo op = MSG_SYSCALL_KERNEL;
+                    send(fd_cliente, &op, sizeof(t_msg_tipo), 0);
+                    send(fd_cliente, &padre->pid, sizeof(uint32_t), 0);
+                }
+
                 break;
             }
 
@@ -223,6 +231,11 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: MUTEX_CREATE", pid);
                     mutex_create(proceso, nombre);
+
+                    //es np bloqueante
+                    t_msg_tipo op = MSG_SYSCALL_KERNEL;
+                    send(fd_cliente, &op, sizeof(t_msg_tipo), 0);
+                    send(fd_cliente, &pid, sizeof(uint32_t), 0);
                 }
 
                 paquete_destroy(paquete);
@@ -240,6 +253,12 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: MUTEX_LOCK", pid);
                     mutex_lock(proceso, nombre);
+                    //es no bloqueante
+                    if (proceso->estado == EXEC) {
+                        t_msg_tipo op = MSG_SYSCALL_KERNEL;
+                        send(fd_cliente, &op, sizeof(t_msg_tipo), 0);
+                        send(fd_cliente, &pid, sizeof(uint32_t), 0);
+                    }
                 }
 
                 paquete_destroy(paquete);
@@ -257,6 +276,11 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: MUTEX_UNLOCK", pid);
                     mutex_unlock(proceso, nombre);
+
+                    //es no bloqueante
+                    t_msg_tipo op = MSG_SYSCALL_KERNEL;
+                    send(fd_cliente, &op, sizeof(t_msg_tipo), 0);
+                    send(fd_cliente, &pid, sizeof(uint32_t), 0);
                 }
 
                 paquete_destroy(paquete);
@@ -430,6 +454,7 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 recv(fd_cliente, &motivo, sizeof(uint32_t), MSG_WAITALL);
 
                 bool es_desalojo_compactacion = false;
+                bool es_desalojo_prioridad = false;
 
                 pthread_mutex_lock(&mutex_cpus);
 
@@ -438,8 +463,10 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
                     if (cpu->fd == fd_cliente) {
                         es_desalojo_compactacion = cpu->desalojo_compactacion_pendiente;
+                        es_desalojo_prioridad = cpu->desalojo_prioridad_pendiente;
                         cpu->interrupcion_pendiente = false;
                         cpu->desalojo_compactacion_pendiente = false;
+                        cpu->desalojo_prioridad_pendiente = false; 
                         break;
                     }
                 }
@@ -449,8 +476,9 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
 
                 if (proceso != NULL) {
-                    if (es_desalojo_compactacion) {
+                     if (es_desalojo_compactacion) {
                         log_info(logger, "## (%u) - Desalojado por compactacion", pid);
+                    } else if (es_desalojo_prioridad) {
                     } else {
                         log_info(logger, "## (%u) - Desalojado por fin de quantum", pid);
                     }
@@ -509,6 +537,10 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
                 break;
             }
+            default:
+                log_warning(logger, "## CPU %d - codigo desconocido: %d", id_cpu, op);
+                break;
+        
         }
     }
 }

@@ -34,7 +34,7 @@ int main(int argc, char* argv[]) {
     char*  algoritmo_str    = config_get_string_value(config, "PLANIFICATION_ALGORITHM"); 
     char** algoritmos_colas = config_get_array_value(config,  "QUEUES_ALGORITHMS");       
     suspension_timeout      = config_get_int_value(config,    "SUSPENSION_TIMEOUT");
-
+    queue_preemption        = strcmp(config_get_string_value(config, "QUEUE_PREEMPTION"), "TRUE") == 0;
     // --- LOGGER ---
     logger = log_create("kernel_scheduler.log", "KERNEL_SCHEDULER", true,
                         log_level_from_string(log_level_str));
