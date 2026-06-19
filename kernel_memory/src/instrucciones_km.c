@@ -267,7 +267,7 @@ void km_registrar_memory_stick(int fd,uint32_t tamanio){
     ms->base_global = memoria_total;
     ms->tamanio = tamanio;
 
-    list_add(lista_memory_sticks, ms);
+    list_add(lista_memory_sticks, ms); //eliminar esta lista cuando se cierra el programa?donde?
 
     pthread_mutex_unlock(&mutex_memory_sticks);
 

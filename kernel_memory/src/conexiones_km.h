@@ -7,6 +7,4 @@
 // FUNCIONES
 void* atender_clientes_km(void* arg);
 
-void km_registrar_memory_stick(fd_cliente,tam_memoria);
-
 #endif

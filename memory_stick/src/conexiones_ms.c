@@ -165,7 +165,7 @@ void* atender_cpu(void* arg){
 
         switch(paquete -> codigo_operacion){
 
-            case MSG_MOV_OUT: // faltan logs obligatorios?
+            case MSG_MOV_OUT:
             {
 
                 uint32_t pid = buffer_read_uint32(paquete->buffer);
@@ -189,6 +189,7 @@ void* atender_cpu(void* arg){
                 usleep(delay * 1000);
 
                 memcpy((char*)memoria + direccion,&valor,tamanio);
+                log_info(logger,"## Escritura de %u bytes",tamanio);
 
                 paquete_destroy(paquete);
 
@@ -226,6 +227,7 @@ void* atender_cpu(void* arg){
                 usleep(delay * 1000);
 
                 memcpy(&valor,(char*)memoria + direccion,tamanio);
+                log_info(logger,"## Lectura de %u bytes",tamanio);
 
                 paquete_destroy(paquete);
 
@@ -263,6 +265,7 @@ void* atender_cpu(void* arg){
                 usleep(delay * 1000);
 
                 memmove((char*)memoria + destino,(char*)memoria + origen,tamanio);
+                log_info(logger, "## Lectura y Escritura de %u bytes", tamanio);
 
                 paquete_destroy(paquete);
 
