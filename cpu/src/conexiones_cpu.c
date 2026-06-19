@@ -148,3 +148,42 @@ void enviar_id(uint32_t id, int socket, char* nombre_modulo){
 
     log_info(logger, "Envio exitoso de ID a %s", nombre_modulo);
 }
+
+bool solicitar_tamanio_maximo_segmento(int fd_kernel_memory, uint32_t* tamanio) {
+    if (tamanio == NULL) {
+        log_error(logger, "No se pudo guardar el tamaño máximo de segmento");
+        return false;
+    }
+
+    t_paquete* pedido =
+        paquete_create(MSG_SOLICITAR_TAMANIO_MAX_SEGMENTO);
+
+    paquete_enviar(pedido, fd_kernel_memory);
+    paquete_destroy(pedido);
+
+    t_paquete* respuesta = paquete_recibir(fd_kernel_memory);
+
+    if (respuesta == NULL) {
+        log_error(logger, "Kernel Memory se desconectó al solicitar SEGMENT_MAX_SIZE");
+        return false;
+    }
+
+    if (respuesta->codigo_operacion != MSG_TAMANIO_MAX_SEGMENTO || respuesta->buffer == NULL || respuesta->buffer->size < sizeof(uint32_t)) {
+        log_error(logger, "Respuesta inválida al solicitar SEGMENT_MAX_SIZE");
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    *tamanio = buffer_read_uint32(respuesta->buffer);
+
+    paquete_destroy(respuesta);
+
+    if (*tamanio == 0) {
+        log_error(logger, "SEGMENT_MAX_SIZE no puede ser cero");
+        return false;
+    }
+
+    log_info(logger, "## Tamaño máximo de segmento recibido: %u bytes", *tamanio);
+
+    return true;
+}

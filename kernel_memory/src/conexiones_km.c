@@ -513,6 +513,31 @@ void* atender_clientes_km(void* arg) {
 
                     paquete_destroy(paquete);
                 }
+                
+                else if (tipo == MSG_SOLICITAR_TAMANIO_MAX_SEGMENTO) {
+                    paquete_destroy(paquete);
+
+                    int valor_configurado = config_get_int_value(config, "SEGMENT_MAX_SIZE");
+
+                    if (valor_configurado <= 0) {
+                        log_error(logger, "SEGMENT_MAX_SIZE contiene un valor inválido");
+
+                        t_paquete* rechazo = paquete_create(MSG_RECHAZADO);
+                        paquete_enviar(rechazo, fd_cliente);
+                        paquete_destroy(rechazo);
+
+                        continue;
+                    }
+                    uint32_t tamanio = (uint32_t) valor_configurado;
+                    t_paquete* respuesta = paquete_create(MSG_TAMANIO_MAX_SEGMENTO);
+
+                    buffer_add_uint32(respuesta->buffer, tamanio);
+
+                    paquete_enviar(respuesta, fd_cliente);
+                    paquete_destroy(respuesta);
+
+                    log_info(logger, "## SEGMENT_MAX_SIZE enviado a CPU %u: %u bytes", id_cpu, tamanio);
+                }
 
                 else if (tipo == MSG_SOLICITAR_LISTA_STICKS) {
 

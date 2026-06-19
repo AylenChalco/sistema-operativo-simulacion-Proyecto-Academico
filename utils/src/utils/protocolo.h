@@ -82,7 +82,12 @@ typedef enum {
     MSG_DES_SUSPENDER_PROCESO,  // KS pide a KM que traiga segmentos desde swap
 
     // Contexto de ejecución
-    MSG_SOLICITAR_CONTEXTO // CPU solicita su contexto de ejecución a Kernel Memory
+    MSG_SOLICITAR_CONTEXTO, // CPU solicita su contexto de ejecución a Kernel Memory
+
+    // Configuración compartida entre CPU y Kernel Memory
+    MSG_SOLICITAR_TAMANIO_MAX_SEGMENTO,
+    MSG_TAMANIO_MAX_SEGMENTO
+
 } t_msg_codigo;
 
 typedef enum {

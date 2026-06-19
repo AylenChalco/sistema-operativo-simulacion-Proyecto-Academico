@@ -202,7 +202,7 @@ void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto)
 
     t_registro registro_destino = obtener_registro(contexto, instruccion->reg1);
 
-    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro_destino.tamanio,TAM_MAX_SEGMENTO);
+    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro_destino.tamanio, tamanio_maximo_segmento);
 
     if(dir.segmentation_fault) {
         enviar_seg_fault(contexto);
@@ -237,7 +237,7 @@ void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
 
     t_registro registro = obtener_registro(contexto, instruccion->reg1);
 
-    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro.tamanio,TAM_MAX_SEGMENTO);
+    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro.tamanio, tamanio_maximo_segmento);
 
     if(dir.segmentation_fault) {
         enviar_seg_fault(contexto);
@@ -277,9 +277,9 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
     uint32_t destino_logico = leer_registro(contexto, DI);
 
-    t_direccion_fisica origen = traducir_direccion(contexto,origen_logico,tamanio,TAM_MAX_SEGMENTO);
+    t_direccion_fisica origen = traducir_direccion(contexto,origen_logico,tamanio, tamanio_maximo_segmento);
 
-    t_direccion_fisica destino = traducir_direccion(contexto,destino_logico,tamanio,TAM_MAX_SEGMENTO);
+    t_direccion_fisica destino = traducir_direccion(contexto,destino_logico,tamanio, tamanio_maximo_segmento);
 
     if(origen.segmentation_fault || destino.segmentation_fault) {
         enviar_seg_fault(contexto);

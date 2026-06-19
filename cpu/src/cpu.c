@@ -9,6 +9,8 @@ int conexion_k_memory;
 int conexion_m_stick;
 t_list* lista_sticks;
 
+uint32_t tamanio_maximo_segmento = 0;
+
 int main(int argc, char* argv[]) {
 
     char* config_path = argv[1];
@@ -81,6 +83,7 @@ int main(int argc, char* argv[]) {
     }
 
     enviar_id(id_cpu, conexion_k_memory, "KERNEL MEMORY"); 
+    if (!solicitar_tamanio_maximo_segmento(conexion_k_memory, &tamanio_maximo_segmento)) terminar_programa();
 
     /* ---------------- MEMORY STICK ---------------- */
     

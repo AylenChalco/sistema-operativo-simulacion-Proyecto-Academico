@@ -11,5 +11,6 @@ void cerrar_conexiones_sticks(t_list* lista_sticks);
 void enviar_id(uint32_t id, int socket, char* nombre_modulo);
 t_list* solicitar_lista_sticks(int fd_kernel_memory);
 bool conectar_a_sticks(t_list* lista_sticks, char* ip_stick, int id_cpu);
+bool solicitar_tamanio_maximo_segmento(int fd_kernel_memory, uint32_t* tamanio);
 
 #endif
