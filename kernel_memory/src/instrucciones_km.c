@@ -262,7 +262,7 @@ bool km_actualizar_registros(uint32_t pid, const t_registros_cpu* registros_nuev
     return true;
 }
 
-void km_registrar_memory_stick(int fd, uint32_t tamanio){
+void km_registrar_memory_stick(int fd, uint32_t tamanio, char* puerto, uint32_t largo_puerto){
     pthread_mutex_lock(&mutex_memory_sticks);
 
     t_memory_stick* ms = malloc(sizeof(t_memory_stick));
@@ -270,6 +270,8 @@ void km_registrar_memory_stick(int fd, uint32_t tamanio){
     ms->fd = fd;
     ms->base_global = memoria_total;
     ms->tamanio = tamanio;
+    ms->puerto = puerto;
+    ms->largo_puerto = largo_puerto;
 
     list_add(lista_memory_sticks, ms); //eliminar esta lista cuando se cierra el programa?donde?
 

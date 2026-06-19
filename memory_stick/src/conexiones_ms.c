@@ -20,11 +20,25 @@ int conectar_kernel_memory(){
         close(fd_kernel_memory);
         return -1;
     }
-    
+ 
     //envio tamaño de memoria:
     uint32_t tam = (uint32_t)tamanio_memoria;
     if(send(fd_kernel_memory, &tam, sizeof(uint32_t), 0) <= 0){
         log_error(logger, "No se pudo enviar tamanio de memoria a Kernel Memory");
+        close(fd_kernel_memory);
+        return -1;
+    }
+
+    //envio puerto:
+    uint32_t largo_puerto = strlen(puerto_escucha) + 1; // +1 para incluir el '\0'
+
+    if (send(fd_kernel_memory, &largo_puerto, sizeof(uint32_t), 0) <= 0) {
+        log_error(logger, "No se pudo enviar el largo del puerto a Kernel Memory");
+        close(fd_kernel_memory);
+        return -1;
+    }
+    if(send(fd_kernel_memory, puerto_escucha, largo_puerto, 0) <= 0){
+        log_error(logger, "No se pudo enviar puerto a Kernel Memory");
         close(fd_kernel_memory);
         return -1;
     }

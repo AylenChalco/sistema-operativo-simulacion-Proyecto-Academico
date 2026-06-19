@@ -24,6 +24,8 @@ typedef struct {
     int fd;
     uint32_t base_global;
     uint32_t tamanio;
+    char* puerto;
+    uint32_t largo_puerto;
 } t_memory_stick;
 
 extern t_list* lista_memory_sticks;
