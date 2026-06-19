@@ -541,6 +541,87 @@ bool km_eliminar_segmento(uint32_t pid, uint32_t id_segmento) {
     return true;
 }
 
+bool km_finalizar_proceso(uint32_t pid) {
+    pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    int indice_proceso = -1;
+    t_proceso_km* proceso = NULL;
+
+    // Se busca el proceso y su posición dentro de la lista.
+    for (int i = 0; i < list_size(lista_procesos_km); i++) {
+        t_proceso_km* proceso_actual = list_get(lista_procesos_km, i);
+
+        if (proceso_actual->pid == pid) {
+            indice_proceso = i;
+            proceso = proceso_actual;
+            break;
+        }
+    }
+
+    if (proceso == NULL) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+        log_error(logger, "## PID: %u - No se pudo finalizar: proceso inexistente", pid);
+        return false;
+    }
+
+    /*
+     * Los huecos se preparan antes de modificar las estructuras globales.
+     * De esta forma, si falla una reserva, el proceso permanece intacto.
+     */
+    t_list* huecos_nuevos = list_create();
+    uint32_t memoria_liberada = 0;
+
+    for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
+        t_segmento* segmento = list_get(proceso->tabla_segmentos, i);
+
+        t_hueco_libre* hueco = malloc(sizeof(t_hueco_libre));
+
+        if (hueco == NULL) {
+            list_destroy_and_destroy_elements(huecos_nuevos, free);
+
+            pthread_mutex_unlock(&mutex_memoria_usuario);
+            pthread_mutex_unlock(&mutex_procesos_km);
+
+            log_error(logger, "## PID: %u - No se pudo reservar memoria para liberar sus segmentos", pid);
+            return false;
+        }
+
+        hueco->base = segmento->base;
+        hueco->tamanio = segmento->limite;
+
+        memoria_liberada += segmento->limite;
+
+        list_add(huecos_nuevos, hueco);
+    }
+
+    // Los espacios ocupados por los segmentos vuelven a estar disponibles.
+    while (list_size(huecos_nuevos) > 0) {
+        t_hueco_libre* hueco = list_remove(huecos_nuevos, 0);
+        list_add(lista_huecos_libres, hueco);
+    }
+
+    list_destroy(huecos_nuevos);
+
+    list_remove(lista_procesos_km, indice_proceso); // El proceso deja de formar parte de Kernel Memory
+
+    list_destroy_and_destroy_elements(proceso->tabla_segmentos, free); // Se eliminan todos los segmentos del proceso
+    
+    list_destroy_and_destroy_elements(proceso->instrucciones, free);// Se eliminan todas las instrucciones que se habian leido del txt
+
+    free(proceso);
+
+    unir_huecos_contiguos();//Se consolidan los espacios liberados que sean contiguos.
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    log_info(logger, "## PID: %u - Proceso finalizado - Memoria liberada: %u bytes", pid, memoria_liberada);
+
+    return true;
+}
+
 
 static t_memory_stick* buscar_stick_y_bloquear(uint32_t direccion_fisica) {
     pthread_mutex_lock(&mutex_memory_sticks);

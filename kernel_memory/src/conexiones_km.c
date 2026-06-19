@@ -95,7 +95,23 @@ void* atender_clientes_km(void* arg) {
                     t_msg_tipo ok = MSG_OK;
                     send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
 
-                } else if (tipo == MSG_MEM_ALLOC) {
+                } else if (tipo == MSG_EXIT) {
+                    uint32_t pid;
+                    
+                    ssize_t bytes_recibidos = recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+                    if (bytes_recibidos != (ssize_t)sizeof(uint32_t)) {
+                        log_error(logger, "No se pudo recibir el PID del proceso a finalizar");
+                        break;
+                    }
+
+                    if (!km_finalizar_proceso(pid)) {
+                        log_error(logger, "## PID: %u - Kernel Memory no pudo finalizar el proceso", pid);
+                    }
+
+                } 
+                
+                else if (tipo == MSG_MEM_ALLOC) {
                     t_buffer* buffer = buffer_recibir(fd_cliente);
 
                     if (buffer == NULL) {
