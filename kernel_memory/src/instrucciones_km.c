@@ -157,7 +157,7 @@ void km_crear_proceso(uint32_t pid, char* path_relativo) {
     }
     fclose(archivo);
 
-        pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_procesos_km);
     list_add(lista_procesos_km, proceso);
     pthread_mutex_unlock(&mutex_procesos_km);
 
@@ -718,21 +718,132 @@ bool km_mover_rango_fisico(uint32_t direccion_origen, uint32_t direccion_destino
     return escritura_correcta;
 }
 
-bool km_leer_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, void* destino) {
-    /*
-        Implementación temporal.
-        Todavía falta leer los bytes reales desde los Memory Sticks.
-     */
-    log_warning(logger, "Lectura pendiente de Memory Stick - PID: %u - Dirección: %u - Tamaño: %u", pid, direccion_logica, tamanio);
-    return false;
+//busca segmento por su identificador dentr de la tabla de segmentos de un proceso
+static t_segmento* buscar_segmento_por_id(t_proceso_km* proceso, uint32_t id_segmento) {
+    if (proceso == NULL) return NULL;
+
+    for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
+        t_segmento* segmento =
+            list_get(proceso->tabla_segmentos, i);
+
+        if (segmento->id == id_segmento) return segmento;
+    }
+    return NULL;
 }
 
-bool km_escribir_datos(uint32_t pid, uint32_t direccion, uint32_t tamanio, const void* contenido) {
-    /*
-        Implementación temporal.
-        Todavía falta escribir los bytes reales en los Memory Sticks.
-     */
-    log_warning(logger, "Escritura pendiente de Memory Stick - PID: %u - Dirección: %u - Tamaño: %u", pid, direccion, tamanio);
+//traduce dirección lógica perteneciente a un proceso a una dirección física global
+static bool traducir_direccion_logica_sin_lock(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, uint32_t* direccion_fisica) {
+//supone que mutex_procesos_km y mutex_memoria_usuario ya están bloqueados, por eso es sin lock
 
-    return false;
+    if (direccion_fisica == NULL) {
+        log_error(logger, "## PID: %u - No se pudo traducir la dirección: salida inválida", pid);
+        return false;
+    }
+
+    uint32_t tamanio_maximo_segmento = config_get_int_value(config, "SEGMENT_MAX_SIZE");
+
+    if (tamanio_maximo_segmento == 0) { //No pude ser cero
+        log_error(logger, "SEGMENT_MAX_SIZE no puede ser cero");
+        return false;
+    }
+
+    uint32_t id_segmento = direccion_logica / tamanio_maximo_segmento;
+    uint32_t desplazamiento = direccion_logica % tamanio_maximo_segmento;
+
+    t_proceso_km* proceso = buscar_proceso(pid);
+
+    if (proceso == NULL) {
+        log_error(logger, "## PID: %u - No existe el proceso para traducir la dirección", pid);
+        return false;
+    }
+
+    t_segmento* segmento = buscar_segmento_por_id(proceso, id_segmento);
+
+    if (segmento == NULL) {
+        log_error(logger, "## PID: %u - No existe el segmento %u", pid, id_segmento);
+        return false;
+    }
+
+    uint64_t fin_operacion = (uint64_t) desplazamiento + tamanio;
+
+    if (fin_operacion > segmento->limite) {//Si la operación supera el límite de segmento, el acceso prodce un segmentation fault
+        log_error(logger, "## PID: %u - SEG_FAULT - Segmento: %u - Desplazamiento: %u - Tamaño: %u - Límite: %u",
+            pid, id_segmento, desplazamiento, tamanio,segmento->limite);
+
+        return false;
+    }
+
+    *direccion_fisica = segmento->base + desplazamiento;
+    return true;
+}
+
+bool km_leer_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, void* destino) {
+    if (destino == NULL && tamanio > 0) {
+        log_error(logger, "## PID: %u - Buffer de destino inválido para lectura", pid);
+        return false;
+    }
+
+    pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    uint32_t direccion_fisica = 0;
+
+    bool traduccion_correcta = traducir_direccion_logica_sin_lock(pid, direccion_logica, tamanio, &direccion_fisica);
+
+    if (!traduccion_correcta) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+        return false;
+    }
+
+    // Los mutex todavía están bloqueados durante la lectura para evitar que una compactación cambie la base física del segmento
+    bool lectura_correcta = km_leer_fisica(direccion_fisica, tamanio, destino);
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    if (!lectura_correcta) {
+        log_error(logger, "## PID: %u - Error leyendo la dirección física %u", pid, direccion_fisica);
+        return false;
+    }
+
+    log_info(logger, "## PID: %u - Lectura - Dir. Física: %u - Tamaño: %u", pid, direccion_fisica, tamanio);
+
+    return true;
+}
+
+bool km_escribir_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, const void* contenido) {
+
+    if (contenido == NULL && tamanio > 0) {
+        log_error(logger, "## PID: %u - Contenido inválido para escritura", pid);
+        return false;
+    }
+
+    pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    uint32_t direccion_fisica = 0;
+
+    bool traduccion_correcta =
+        traducir_direccion_logica_sin_lock(pid, direccion_logica, tamanio, &direccion_fisica);
+
+    if (!traduccion_correcta) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+        return false;
+    }
+
+    bool escritura_correcta = km_escribir_fisica(direccion_fisica, tamanio, contenido);
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    if (!escritura_correcta) {
+        log_error(logger, "## PID: %u - Error escribiendo la dirección física %u", pid, direccion_fisica);
+        return false;
+    }
+
+    log_info(logger, "## PID: %u - Escritura - Dir. Física: %u - Tamaño: %u", pid, direccion_fisica, tamanio);
+
+    return true;
 }
