@@ -22,7 +22,6 @@ int main(int argc, char* argv[]) {
     char* puerto_kernel_memory;
     char* log_level;
     char* ip_stick;
-    char* puerto_stick;
 
     conexion_k_scheduler =-1;
     conexion_k_memory    =-1;
@@ -51,7 +50,6 @@ int main(int argc, char* argv[]) {
     ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
     puerto_kernel_memory= config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
     ip_stick = config_get_string_value(config, "IP_STICK");
-    puerto_stick= config_get_string_value(config, "PUERTO_STICK");
 
     log_level = config_get_string_value(config, "LOG_LEVEL");
     
