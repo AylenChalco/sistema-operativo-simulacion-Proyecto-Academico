@@ -214,21 +214,49 @@ bool ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto)
 
     t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro_destino.tamanio, tamanio_maximo_segmento);
 
+    t_stick_info* stick = obtener_stick_por_direccion(dir.direccion_fisica);
+    if(stick == NULL){
+    log_error(logger,
+        "No existe Memory Stick para direccion %u",
+        dir.direccion_fisica);
+
+    return false;
+}
+
     if (dir.segmentation_fault) {
         return false; // Se informa al ciclo de instrucción que debe finalizar la ráfaga
     }
 
+    uint32_t direccion_local = dir.direccion_fisica - stick->base;
+
     t_paquete* paquete = paquete_create(MSG_MOV_IN);
 
     buffer_add_uint32(paquete->buffer, contexto->pid);
-    buffer_add_uint32(paquete->buffer, dir.direccion_fisica);
+    buffer_add_uint32(paquete->buffer, direccion_local);
     buffer_add_uint32(paquete->buffer, registro_destino.tamanio);
 
-    paquete_enviar(paquete, conexion_k_memory);
+    paquete_enviar(paquete, stick->fd);
 
     paquete_destroy(paquete);
 
-    t_paquete* respuesta = paquete_recibir(conexion_k_memory);
+    t_paquete* respuesta = paquete_recibir(stick->fd);
+
+    if(respuesta == NULL) {
+        log_error(logger, "Memory Stick desconectada");
+        return false;
+    }
+
+    if(respuesta->codigo_operacion == MSG_RECHAZADO) {
+        log_error(logger, "MOV_IN rechazado por Memory Stick");
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    if(respuesta->codigo_operacion != MSG_OK) {
+        log_error(logger, "Respuesta inesperada: %u", respuesta->codigo_operacion);
+        paquete_destroy(respuesta);
+        return false;
+    }
 
     uint32_t valor = buffer_read_uint32(respuesta->buffer);
 
@@ -256,26 +284,48 @@ bool ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
 
     uint32_t valor = leer_registro(contexto, instruccion->reg1);
 
+        t_stick_info* stick = obtener_stick_por_direccion(dir.direccion_fisica);
+        if(stick == NULL) {
+            log_error(logger, "No existe Memory Stick para la direccion %u", dir.direccion_fisica);
+            return false;
+        }
+
+    uint32_t direccion_local = dir.direccion_fisica - stick->base; //Verificar
+
     t_paquete* paquete = paquete_create(MSG_MOV_OUT);
 
     buffer_add_uint32(paquete->buffer, contexto->pid);
-    buffer_add_uint32(paquete->buffer, dir.direccion_fisica);
+    buffer_add_uint32(paquete->buffer, direccion_local);
     buffer_add_uint32(paquete->buffer, registro.tamanio);
     buffer_add_uint32(paquete->buffer, valor);
 
-    paquete_enviar(paquete, conexion_k_memory);
+    paquete_enviar(paquete, stick->fd);
 
     paquete_destroy(paquete);
 
-    t_paquete* respuesta = paquete_recibir(conexion_k_memory);
+    t_paquete* respuesta = paquete_recibir(stick->fd);
+
+    if(respuesta == NULL) {
+        log_error(logger, "Memory Stick desconectada");
+        return false;
+    }
+
+    if(respuesta->codigo_operacion == MSG_RECHAZADO) {
+        log_error(logger, "MOV_OUT rechazado por Memory Stick");
+        paquete_destroy(respuesta);
+        return false;
+    }
 
     if(respuesta->codigo_operacion != MSG_OK) {
-        log_error(logger, "Error en MOV_OUT");
+        log_error(logger,"Respuesta inesperada: %u", respuesta->codigo_operacion);
+        paquete_destroy(respuesta);
+        return false;
     }
 
     paquete_destroy(respuesta);
 
-    log_info(logger,"PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
+    log_info(logger,"PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Stick: %s - Valor: %u",
+    contexto->pid,dir.direccion_fisica,stick->puerto,valor);
 
     return true;
 }

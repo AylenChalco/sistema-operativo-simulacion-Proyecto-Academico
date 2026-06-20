@@ -228,10 +228,17 @@ bool km_obtener_contexto(uint32_t pid, t_registros_cpu* registros_destino, t_lis
         segmento_copia->base = segmento_original->base;
         segmento_copia->limite = segmento_original->limite;
 
+        log_info(logger, "Segmento Cargado-  ID:%u BASE:%u LIMITE:%u",segmento_copia->id,segmento_copia->base,segmento_copia->limite);
+    
         list_add(copia_tabla_segmentos, segmento_copia);
     }
 
     *tabla_segmentos_destino = copia_tabla_segmentos;
+
+    log_info(logger,
+    "PID %u tiene %d segmentos en Kernel Memory",
+    pid,
+    list_size(proceso->tabla_segmentos));
 
     pthread_mutex_unlock(&mutex_procesos_km);
 
