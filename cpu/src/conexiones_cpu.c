@@ -90,9 +90,15 @@ t_list* solicitar_lista_sticks(int fd_kernel_memory) {
 
     for (uint32_t i = 0; i < cantidad_sticks; i++) {
         char* puerto = buffer_read_string(respuesta->buffer); // ya viene con malloc adentro
+        uint32_t base_global = buffer_read_uint32(respuesta->buffer);
+        uint32_t tamanio = buffer_read_uint32(respuesta->buffer);
 
         t_stick_info* stick = malloc(sizeof(t_stick_info));
         stick->puerto = puerto;
+        stick->base = base_global;
+        stick->tamanio = tamanio;
+
+        log_info(logger, "Puerto: %s - Base: %u - Tamanio %u", puerto, base_global, tamanio);
 
         list_add(lista_sticks, stick);
     }
@@ -100,6 +106,7 @@ t_list* solicitar_lista_sticks(int fd_kernel_memory) {
     paquete_destroy(respuesta);
 
     log_info(logger, "## Lista de Memory Sticks recibida - Cantidad: %u", cantidad_sticks);
+    
 
     return lista_sticks;
 }
@@ -114,7 +121,7 @@ bool conectar_a_sticks(t_list* lista_sticks, char* ip_stick, int id_cpu) {
 
         if (fd < 0) {
             log_error(logger, "No se pudo conectar al Memory Stick en puerto %s", stick->puerto);
-            return false; // abortamos todo el programa, como pediste
+            return false;
         }
 
         // 2. Enviar el ID de este CPU al stick
@@ -129,6 +136,47 @@ bool conectar_a_sticks(t_list* lista_sticks, char* ip_stick, int id_cpu) {
     return true;
 }
 
+/*
+int conectar_memory_stick(t_stick_info* stick, char* ip_stick) {
+
+    int conexion = crear_conexion(ip_stick, stick->puerto);
+
+    if(conexion < 0) {
+        log_error(logger, "Fallo conexion a Memory Stick - Puerto: %s", stick->puerto);
+        return -1;
+    }
+
+    log_info(logger, "Enviando handshake a Memory Stick - Puerto: %s", stick->puerto);
+
+    if(enviar_handshake(conexion, MSG_HANDSHAKE_CPU, logger, "MEMORY STICK") < 0) {
+        close(conexion);
+        return -1;
+    }
+
+    t_msg_tipo respuesta;
+
+    if(recibir_confirmacion(conexion,
+                            &respuesta,
+                            logger,
+                            "MEMORY STICK") < 0) {
+
+        close(conexion);
+        return -1;
+    }
+
+    stick->fd = conexion;
+
+    log_info(logger,
+             "## Conectado a Memory Stick - FD: %d - Puerto: %s - Base: %u - Tamaño: %u",
+             stick->fd,
+             stick->puerto,
+             stick->base,
+             stick->tamanio);
+
+    return conexion;
+}
+
+*/
 void cerrar_conexiones_sticks(t_list* lista_sticks) {
     if (lista_sticks == NULL) return;
 

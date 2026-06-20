@@ -569,6 +569,8 @@ void* atender_clientes_km(void* arg) {
                     for (int i = 0; i < list_size(lista_memory_sticks); i++) {
                         t_memory_stick* stick = list_get(lista_memory_sticks, i);
                         buffer_add_string(respuesta->buffer, stick->puerto);
+                        buffer_add_uint32(respuesta->buffer, stick->base_global);
+                        buffer_add_uint32(respuesta->buffer, stick->tamanio);
                     }
 
                     pthread_mutex_unlock(&mutex_memory_sticks);
