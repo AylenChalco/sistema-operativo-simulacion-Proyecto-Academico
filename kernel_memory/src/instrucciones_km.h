@@ -46,9 +46,8 @@ char* km_get_instruccion(uint32_t pid, uint32_t pc);
 bool km_obtener_contexto(uint32_t pid, t_registros_cpu* registros_destino, t_list** tabla_segmentos_destino);
 bool km_actualizar_registros(uint32_t pid, const t_registros_cpu* registros_nuevos);
 
-void km_registrar_memory_stick(int fd_cliente,uint32_t tam_memoria, char* puerto,uint32_t largo_puerto);
-
-void km_agregar_memoria(uint32_t tamanio);
+bool km_registrar_memory_stick(int fd_cliente, uint32_t tam_memoria, const char* puerto);
+bool km_desregistrar_memory_stick(int fd_cliente);
 uint32_t km_memoria_libre(void);
 
 t_resultado_crear_segmento km_crear_segmento(uint32_t pid, uint32_t id_segmento, uint32_t tamanio);

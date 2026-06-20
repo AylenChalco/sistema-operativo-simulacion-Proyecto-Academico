@@ -1,10 +1,49 @@
 #include "conexiones_km.h"
 
+static int fd_kernel_scheduler = -1;
+static pthread_mutex_t mutex_envio_scheduler = PTHREAD_MUTEX_INITIALIZER;
+
+static bool notificar_scheduler(t_msg_tipo codigo) {
+    pthread_mutex_lock(&mutex_envio_scheduler);
+
+    bool enviado = false;
+
+    if (fd_kernel_scheduler != -1) {
+        enviado = send(fd_kernel_scheduler, &codigo, sizeof(t_msg_tipo), MSG_NOSIGNAL) == sizeof(t_msg_tipo);
+    }
+
+    pthread_mutex_unlock(&mutex_envio_scheduler);
+
+    if (!enviado) {
+        log_warning(logger, "No se pudo notificar al Kernel Scheduler");
+    }
+
+    return enviado;
+}
+
+static void esperar_desconexion_memory_stick(int fd_stick) {
+    while (true) {
+        char byte;
+        ssize_t resultado = recv(fd_stick, &byte, sizeof(char), MSG_PEEK | MSG_DONTWAIT);
+
+        if (resultado == 0) break;
+        if (resultado < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) break;
+        usleep(200000);
+    }
+
+    if (km_desregistrar_memory_stick(fd_stick)) {
+        notificar_scheduler(MSG_MEMORIA_CORRUPTA);
+    }
+}
 
 static bool solicitar_desalojo_para_compactacion(int fd_kernel_scheduler) {
     t_msg_tipo pedido = MSG_INICIAR_COMPACTACION;
 
-    if (send(fd_kernel_scheduler, &pedido, sizeof(t_msg_tipo), 0) != sizeof(t_msg_tipo)) {
+    pthread_mutex_lock(&mutex_envio_scheduler);
+    bool enviado = send(fd_kernel_scheduler, &pedido, sizeof(t_msg_tipo), MSG_NOSIGNAL) == sizeof(t_msg_tipo);
+    pthread_mutex_unlock(&mutex_envio_scheduler);
+
+    if (!enviado) {
         log_error(logger, "No se pudo solicitar el desalojo para compactación");
         return false;
     }
@@ -30,10 +69,12 @@ static bool solicitar_desalojo_para_compactacion(int fd_kernel_scheduler) {
 static bool notificar_fin_compactacion(int fd_kernel_scheduler) {
     t_msg_tipo mensaje = MSG_FIN_COMPACTACION;
 
-    if (send(fd_kernel_scheduler, &mensaje, sizeof(t_msg_tipo), 0) <= 0) {
+    pthread_mutex_lock(&mutex_envio_scheduler);
+    bool enviado = send(fd_kernel_scheduler, &mensaje, sizeof(t_msg_tipo), MSG_NOSIGNAL) == sizeof(t_msg_tipo);
+    pthread_mutex_unlock(&mutex_envio_scheduler);
 
+    if (!enviado) {
         log_error(logger, "No se pudo notificar el fin de la compactación");
-
         return false;
     }
 
@@ -62,6 +103,10 @@ void* atender_clientes_km(void* arg) {
         case MSG_HANDSHAKE_KERNEL_SCHEDULER:{
             // LOG OBLIGATORIO 
             log_info(logger, "## Kernel Scheduler Conectado - FD del socket: %d", fd_cliente);
+            
+            pthread_mutex_lock(&mutex_envio_scheduler);
+            fd_kernel_scheduler = fd_cliente;
+            pthread_mutex_unlock(&mutex_envio_scheduler);
            
             t_msg_tipo tipo;
             // ME QUEDO ESCUCHANDO AL KS
@@ -69,7 +114,9 @@ void* atender_clientes_km(void* arg) {
             // LE RESPONDO A KS CUANTA MEMORIA TENGO LIBRE
                 if (tipo == MSG_CONSULTAR_MEMORIA_LIBRE) {
                         uint32_t memoria_libre = km_memoria_libre();
+                        pthread_mutex_lock(&mutex_envio_scheduler);
                         send(fd_cliente, &memoria_libre, sizeof(uint32_t), 0);
+                        pthread_mutex_unlock(&mutex_envio_scheduler);
                 } else if (tipo == MSG_CREAR_PROCESO) {
                     // El KS envia mensaje en paquete: [pid (uint32) | largo_path (uint32) | path]
                     // paquete_recibir lee el tamaño del buffer y el contenido de una sola vez
@@ -93,7 +140,9 @@ void* atender_clientes_km(void* arg) {
 
                     // Confirmar al Scheduler
                     t_msg_tipo ok = MSG_OK;
+                    pthread_mutex_lock(&mutex_envio_scheduler);
                     send(fd_cliente, &ok, sizeof(t_msg_tipo), 0);
+                    pthread_mutex_unlock(&mutex_envio_scheduler);
 
                 } else if (tipo == MSG_EXIT) {
                     uint32_t pid;
@@ -183,7 +232,10 @@ void* atender_clientes_km(void* arg) {
                     buffer_add_uint32(respuesta->buffer, pid);
                     buffer_add_uint32(respuesta->buffer, ok ? 1 : 0);
 
+                    pthread_mutex_lock(&mutex_envio_scheduler);
                     paquete_enviar(respuesta, fd_cliente);
+                    pthread_mutex_unlock(&mutex_envio_scheduler);
+
                     paquete_destroy(respuesta);
                     
                 } else if (tipo == MSG_MEM_FREE) {
@@ -206,8 +258,12 @@ void* atender_clientes_km(void* arg) {
                     buffer_add_uint32(respuesta->buffer, pid);
                     buffer_add_uint32(respuesta->buffer, ok ? 1 : 0);
 
+                    pthread_mutex_lock(&mutex_envio_scheduler);
                     paquete_enviar(respuesta, fd_cliente);
+                    pthread_mutex_unlock(&mutex_envio_scheduler);
+
                     paquete_destroy(respuesta);
+
                 } else if (tipo == MSG_KM_LEER_DATOS) {
                     t_buffer* buffer = buffer_recibir(fd_cliente);
 
@@ -245,7 +301,9 @@ void* atender_clientes_km(void* arg) {
                         buffer_add(respuesta->buffer, contenido, tamanio);
                     }
 
+                    pthread_mutex_lock(&mutex_envio_scheduler);
                     paquete_enviar(respuesta, fd_cliente);
+                    pthread_mutex_unlock(&mutex_envio_scheduler);
 
                     paquete_destroy(respuesta);
                     free(contenido);
@@ -281,19 +339,27 @@ void* atender_clientes_km(void* arg) {
 
                     free(contenido);
 
-                    t_paquete* respuesta = paquete_create(
-                        MSG_KM_ESCRIBIR_DATOS
-                    );
+                    t_paquete* respuesta = paquete_create(MSG_KM_ESCRIBIR_DATOS);
 
                     buffer_add_uint32(respuesta->buffer, pid);
                     buffer_add_uint32(respuesta->buffer, escritura_correcta ? 1 : 0);
 
+                    pthread_mutex_lock(&mutex_envio_scheduler);
                     paquete_enviar(respuesta, fd_cliente);
+                    pthread_mutex_unlock(&mutex_envio_scheduler);
+
                     paquete_destroy(respuesta);
                 }
             }
-          
-                break;
+            pthread_mutex_lock(&mutex_envio_scheduler);
+
+            if (fd_kernel_scheduler == fd_cliente) {
+                fd_kernel_scheduler = -1;
+            }
+            pthread_mutex_unlock(&mutex_envio_scheduler);
+
+            close(fd_cliente);
+            break;
         }    
         
         case MSG_HANDSHAKE_CPU:{
@@ -594,7 +660,7 @@ void* atender_clientes_km(void* arg) {
             if(paquete == NULL){
                 log_error(logger, "No se pudo recibir informacion de Memory Stick");
                 close(fd_cliente);
-                    return NULL;
+                return NULL;
             }
 
             uint32_t tam_memoria = buffer_read_uint32(paquete->buffer);
@@ -604,11 +670,19 @@ void* atender_clientes_km(void* arg) {
             log_info(logger, "## Memory Stick de %u bytes Conectada", tam_memoria);
             log_info(logger, "##FD: %u - PUERTO: %s", fd_cliente, puerto_stick);
 
-            km_registrar_memory_stick(fd_cliente,tam_memoria, puerto_stick, strlen(puerto_stick) + 1);
+            bool registrado = km_registrar_memory_stick(fd_cliente, tam_memoria, puerto_stick);
 
-            km_agregar_memoria(tam_memoria);
-
+            free(puerto_stick);
             paquete_destroy(paquete);
+
+            if (!registrado) {
+                close(fd_cliente);
+                return NULL;
+            }
+
+            notificar_scheduler(MSG_MEMORIA_DISPONIBLE);//Se informa al Scheduler que se agregó memoria
+            esperar_desconexion_memory_stick(fd_cliente); // Este hilo queda esperando una posible desconexión
+
 
             break;
         }

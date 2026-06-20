@@ -11,6 +11,7 @@
 #include <utils/sockets.h>
 #include <utils/protocolo.h>
 #include <utils/serializacion.h>
+#include <errno.h>
 
 // VARIABLES ARCHIVO CONFIG
 extern char* puerto;

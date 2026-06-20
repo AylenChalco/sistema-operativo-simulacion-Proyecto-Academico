@@ -269,51 +269,110 @@ bool km_actualizar_registros(uint32_t pid, const t_registros_cpu* registros_nuev
     return true;
 }
 
-void km_registrar_memory_stick(int fd, uint32_t tamanio, char* puerto, uint32_t largo_puerto){
-    pthread_mutex_lock(&mutex_memory_sticks);
+bool km_registrar_memory_stick(int fd_cliente, uint32_t tam_memoria, const char* puerto) {
 
-    t_memory_stick* ms = malloc(sizeof(t_memory_stick));
-
-    if (ms == NULL) {
-        pthread_mutex_unlock(&mutex_memory_sticks);
-        log_error(logger, "No se pudo reservar memoria para registrar el Memory Stick");
-        return;
+    if (tam_memoria == 0 || puerto == NULL) {
+        log_error(logger, "Datos inválidos al registrar Memory Stick");
+        return false;
     }
 
-    ms->fd = fd;
-    ms->base_global = memoria_total;
-    ms->tamanio = tamanio;
-    ms->puerto = puerto;
-    ms->largo_puerto = largo_puerto;
+    //Las estructuras se reservan antes de tomar los mutex para no mantener bloqueada la memoria durante una operación malloc()
+    t_memory_stick* stick = calloc(1, sizeof(t_memory_stick));
+    t_hueco_libre* hueco = malloc(sizeof(t_hueco_libre));
 
-    
-    pthread_mutex_init(&ms->mutex_socket, NULL); //Cada stick protege independientemente su conexión
+    if (stick == NULL || hueco == NULL) {
+        free(stick);
+        free(hueco);
+        log_error(logger, "No se pudo reservar memoria para registrar el Memory Stick");
+        return false;
+    }
 
-    list_add(lista_memory_sticks, ms); //eliminar esta lista cuando se cierra el programa?donde?
+    stick->puerto = strdup(puerto);
 
-    pthread_mutex_unlock(&mutex_memory_sticks);
+    if (stick->puerto == NULL) {
+        free(stick);
+        free(hueco);
+        log_error(logger, "No se pudo copiar el puerto del Memory Stick");
+        return false;
+    }
 
-}
+    if (pthread_mutex_init(&stick->mutex_socket, NULL) != 0) {
+        free(stick->puerto);
+        free(stick);
+        free(hueco);
+        log_error(logger, "No se pudo inicializar el mutex del Memory Stick");
+        return false;
+    }
 
-void km_agregar_memoria(uint32_t tamanio) {
     pthread_mutex_lock(&mutex_memoria_usuario);
+    pthread_mutex_lock(&mutex_memory_sticks);
 
     uint32_t base_nueva = memoria_total;
 
-    t_hueco_libre* hueco = malloc(sizeof(t_hueco_libre));
-    hueco->base = base_nueva;
-    hueco->tamanio = tamanio;
+    stick->fd = fd_cliente;
+    stick->base_global = base_nueva;
+    stick->tamanio = tam_memoria;
+    stick->largo_puerto = strlen(stick->puerto) + 1;
 
+    hueco->base = base_nueva;
+    hueco->tamanio = tam_memoria;
+
+    list_add(lista_memory_sticks, stick);
     list_add(lista_huecos_libres, hueco);
 
-    memoria_total += tamanio;
+    memoria_total += tam_memoria;
 
     unir_huecos_contiguos();
 
+    pthread_mutex_unlock(&mutex_memory_sticks);
     pthread_mutex_unlock(&mutex_memoria_usuario);
 
-    log_info(logger, "Nuevo hueco libre agregado - Base: %u - Tamaño: %u", base_nueva, tamanio);
+    log_info(logger, "Nuevo Memory Stick registrado - Base: %u - Tamaño: %u - Puerto: %s", base_nueva, tam_memoria, stick->puerto);
+
+    return true;
 }
+
+bool km_desregistrar_memory_stick(int fd_cliente) {
+
+    pthread_mutex_lock(&mutex_memory_sticks);
+
+    int indice = -1;
+    t_memory_stick* stick = NULL;
+
+    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+        t_memory_stick* actual =
+            list_get(lista_memory_sticks, i);
+
+        if (actual->fd == fd_cliente) {
+            indice = i;
+            stick = actual;
+            break;
+        }
+    }
+
+    if (indice == -1) {
+        pthread_mutex_unlock(&mutex_memory_sticks);
+        return false;
+    }
+
+    pthread_mutex_lock(&stick->mutex_socket);
+    list_remove(lista_memory_sticks, indice);
+    pthread_mutex_unlock(&mutex_memory_sticks);
+
+    log_error(logger, "Memory Stick desconectada - FD: %d - Base: %u - Tamaño: %u", stick->fd, stick->base_global, stick->tamanio);
+
+    close(stick->fd);
+
+    pthread_mutex_unlock(&stick->mutex_socket);
+    pthread_mutex_destroy(&stick->mutex_socket);
+
+    free(stick->puerto);
+    free(stick);
+
+    return true;
+}
+
+
 
 uint32_t km_memoria_libre(void) {
     uint32_t total = 0;
