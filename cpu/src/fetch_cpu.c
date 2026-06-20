@@ -16,11 +16,11 @@ char* fetch(t_contexto_ejecucion* contexto) {
 
     paquete_destroy(paquete);
 
-    log_info(logger, "Espero la siguiente instruccion..");
+    //log_info(logger, "Espero la siguiente instruccion..");
 
     int tamanio_instruccion;
 
-    //recibe instruccion de K memory
+    //recibe instruccion de K memory. Quizas habria que serializarlo
     ssize_t bytes_recibidos = recv(conexion_k_memory, &tamanio_instruccion, sizeof(int), MSG_WAITALL);//recibe el tamanioo de instruccion de K memory
 
     if(bytes_recibidos <= 0) {

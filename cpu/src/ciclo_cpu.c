@@ -240,7 +240,8 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         //DECODE
         t_instruccion instruccion_decodeada = decode(instruccion);
 
-        //EXECUTE
+        //EXECUTE 
+        /*
         log_info(logger,
             "## PID: %d - Ejecutando: %s %s %s - %d %d",
             contexto->pid, 
@@ -248,7 +249,7 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
             registro_to_string(instruccion_decodeada.reg1),
             registro_to_string(instruccion_decodeada.reg2),
             instruccion_decodeada.valor1,
-            instruccion_decodeada.valor2);
+            instruccion_decodeada.valor2);*/
 
         bool llamada_sistema = es_syscall(instruccion_decodeada.opcode);
 
