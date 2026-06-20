@@ -223,67 +223,80 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
 
             // [uint32 pid][string nombre]
             case MSG_MUTEX_CREATE: {
-                t_paquete* paquete = paquete_recibir(fd_cliente);
-                uint32_t pid    = buffer_read_uint32(paquete->buffer);
-                char*    nombre = buffer_read_string(paquete->buffer);
+                // El opcode ya fue leído antes del switch
+                t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir el payload de MUTEX_CREATE");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                char* nombre = buffer_read_string(buffer);
+
+                buffer_destroy(buffer);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
+
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: MUTEX_CREATE", pid);
                     mutex_create(proceso, nombre);
-
-                    //es np bloqueante
-                    t_msg_tipo op = MSG_SYSCALL_KERNEL;
-                    send(fd_cliente, &op, sizeof(t_msg_tipo), 0);
-                    send(fd_cliente, &pid, sizeof(uint32_t), 0);
+                    reencolar_proceso_despues_de_syscall(proceso);
                 }
 
-                paquete_destroy(paquete);
                 free(nombre);
                 break;
             }
 
             // [uint32 pid][string nombre]
             case MSG_MUTEX_LOCK: {
-                t_paquete* paquete = paquete_recibir(fd_cliente);
-                uint32_t pid    = buffer_read_uint32(paquete->buffer);
-                char*    nombre = buffer_read_string(paquete->buffer);
+                // El opcode ya fue leído antes del switch
+                t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir el payload de MUTEX_LOCK");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                char* nombre = buffer_read_string(buffer);
+
+                buffer_destroy(buffer);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
+
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: MUTEX_LOCK", pid);
                     mutex_lock(proceso, nombre);
-                    //es no bloqueante
-                    if (proceso->estado == EXEC) {
-                        t_msg_tipo op = MSG_SYSCALL_KERNEL;
-                        send(fd_cliente, &op, sizeof(t_msg_tipo), 0);
-                        send(fd_cliente, &pid, sizeof(uint32_t), 0);
-                    }
+                    reencolar_proceso_despues_de_syscall(proceso);
                 }
 
-                paquete_destroy(paquete);
                 free(nombre);
                 break;
             }
 
             // [uint32 pid][string nombre]
             case MSG_MUTEX_UNLOCK: {
-                t_paquete* paquete = paquete_recibir(fd_cliente);
-                uint32_t pid    = buffer_read_uint32(paquete->buffer);
-                char*    nombre = buffer_read_string(paquete->buffer);
+                t_buffer* buffer = buffer_recibir(fd_cliente);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir el payload de MUTEX_UNLOCK");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
+                char* nombre = buffer_read_string(buffer);
+
+                buffer_destroy(buffer);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
+
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: MUTEX_UNLOCK", pid);
                     mutex_unlock(proceso, nombre);
-
-                    //es no bloqueante
-                    t_msg_tipo op = MSG_SYSCALL_KERNEL;
-                    send(fd_cliente, &op, sizeof(t_msg_tipo), 0);
-                    send(fd_cliente, &pid, sizeof(uint32_t), 0);
+                    reencolar_proceso_despues_de_syscall(proceso);
                 }
 
-                paquete_destroy(paquete);
                 free(nombre);
                 break;
             }

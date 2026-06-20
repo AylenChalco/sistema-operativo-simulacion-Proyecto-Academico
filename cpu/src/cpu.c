@@ -7,6 +7,9 @@
 int conexion_k_scheduler;
 int conexion_k_memory;
 int conexion_m_stick;
+t_list* lista_sticks;
+
+uint32_t tamanio_maximo_segmento = 0;
 
 int main(int argc, char* argv[]) {
 
@@ -80,18 +83,20 @@ int main(int argc, char* argv[]) {
     }
 
     enviar_id(id_cpu, conexion_k_memory, "KERNEL MEMORY"); 
+    if (!solicitar_tamanio_maximo_segmento(conexion_k_memory, &tamanio_maximo_segmento)) terminar_programa();
 
     /* ---------------- MEMORY STICK ---------------- */
-
-    conexion_m_stick = conectar_y_handshake_stick(ip_stick,puerto_stick);
-
-    if (conexion_m_stick < 0) {
+    
+    lista_sticks = solicitar_lista_sticks(conexion_k_memory);
+    if (lista_sticks == NULL) {
         terminar_programa();
     }
 
-    enviar_id(id_cpu, conexion_m_stick, "MEMORY STICK"); 
+    bool conexion_sticks_ok = conectar_a_sticks(lista_sticks, ip_stick, id_cpu);
+        if (!conexion_sticks_ok) {
+            terminar_programa();
+        }
 
-    sleep(1);
     
 
     /* ---------------- INICIAR CICLO INSTRUCCION ---------------- */

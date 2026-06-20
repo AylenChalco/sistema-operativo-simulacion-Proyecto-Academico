@@ -34,6 +34,9 @@ typedef enum {
     MSG_CREAR_PROCESO,   
 
     // CPU - KM 
+    MSG_SOLICITAR_LISTA_STICKS,  
+    MSG_LISTA_STICKS,              
+
     MSG_MOV_IN,
     MSG_MOV_OUT,
     MSG_COPY_MEM,
@@ -67,6 +70,11 @@ typedef enum {
     MSG_KM_LEER_DATOS,
     MSG_KM_ESCRIBIR_DATOS,
 
+    // Operaciones entre Kernel Memory y Memory Stick
+    MSG_REGISTRAR_STICK,
+    MSG_MS_LEER_DATOS,
+    MSG_MS_ESCRIBIR_DATOS,
+
     // Ejecución
     MSG_EJECUTAR_PROCESO,  
 
@@ -75,7 +83,12 @@ typedef enum {
     MSG_DES_SUSPENDER_PROCESO,  // KS pide a KM que traiga segmentos desde swap
 
     // Contexto de ejecución
-    MSG_SOLICITAR_CONTEXTO // CPU solicita su contexto de ejecución a Kernel Memory
+    MSG_SOLICITAR_CONTEXTO, // CPU solicita su contexto de ejecución a Kernel Memory
+
+    // Configuración compartida entre CPU y Kernel Memory
+    MSG_SOLICITAR_TAMANIO_MAX_SEGMENTO,
+    MSG_TAMANIO_MAX_SEGMENTO
+
 } t_msg_codigo;
 
 typedef enum {
@@ -101,8 +114,7 @@ typedef enum{
     ECX,
     EDX,
     SI,
-    DI,
-    MUTEX_1,
+    DI
 } t_registro_handler;
 
 typedef struct {
@@ -158,9 +170,12 @@ typedef struct {
 
     t_registro_handler reg1;
     t_registro_handler reg2;
+
     uint32_t valor1;// inmediato (SET, JNZ)
     uint32_t valor2;  
+
     char* archivo;
+    char* nombre_mutex;
 
 } t_instruccion;
 
@@ -184,9 +199,5 @@ typedef struct {
     t_list* tabla_segmentos;
 } t_contexto_ejecucion;
 
-typedef enum { //estructura para operaciones de memory_stick - cpu
-    LEER = 1,
-    ESCRIBIR = 2
-} op_ms_code;
 
 #endif

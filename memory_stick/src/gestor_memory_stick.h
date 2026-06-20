@@ -9,6 +9,7 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/sockets.h>
+#include <utils/serializacion.h>
 #include <utils/protocolo.h> 
 #include <unistd.h>
 #include <sys/socket.h>

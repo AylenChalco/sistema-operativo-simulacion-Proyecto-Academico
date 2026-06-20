@@ -106,5 +106,6 @@ void bloquear_proceso_por_memoria(t_proceso* proceso);
 bool reanudar_proceso_en_misma_cpu(t_proceso* proceso);
 void intentar_desalojo_por_prioridad(t_proceso* recien_llegado);
 void cambiar_prioridad(t_proceso* proceso, uint32_t nueva_prioridad);
+void reencolar_proceso_despues_de_syscall(t_proceso* proceso);
 
 #endif

@@ -40,10 +40,13 @@ extern pthread_mutex_t mutex_memoria_usuario;
 
 void km_init();
 void km_crear_proceso(uint32_t pid, char* path_relativo);
+bool km_finalizar_proceso(uint32_t pid);
 char* km_get_instruccion(uint32_t pid, uint32_t pc);
 
 bool km_obtener_contexto(uint32_t pid, t_registros_cpu* registros_destino, t_list** tabla_segmentos_destino);
 bool km_actualizar_registros(uint32_t pid, const t_registros_cpu* registros_nuevos);
+
+void km_registrar_memory_stick(int fd_cliente,uint32_t tam_memoria, char* puerto,uint32_t largo_puerto);
 
 void km_agregar_memoria(uint32_t tamanio);
 uint32_t km_memoria_libre(void);
@@ -53,6 +56,10 @@ bool km_eliminar_segmento(uint32_t pid, uint32_t id_segmento);
 bool km_compactar(t_mover_rango_fisico mover_rango);
 
 bool km_leer_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, void* destino);
-bool km_escribir_datos(uint32_t pid, uint32_t direccion, uint32_t tamanio, const void* contenido);
+bool km_escribir_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, const void* contenido);
+
+bool km_leer_fisica(uint32_t direccion_fisica, uint32_t tamanio, void* destino);
+bool km_escribir_fisica(uint32_t direccion_fisica, uint32_t tamanio, const void* contenido);
+bool km_mover_rango_fisico(uint32_t direccion_origen, uint32_t direccion_destino, uint32_t tamanio);
 
 #endif

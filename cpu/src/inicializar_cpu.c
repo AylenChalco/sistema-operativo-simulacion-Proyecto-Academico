@@ -66,6 +66,10 @@ void liberar_memoria(){
 
     log_info(logger, "Liberando Memoria...");
 
+    if (lista_sticks != NULL) {
+        list_destroy_and_destroy_elements(lista_sticks, (void*) destruir_stick_info);
+    }
+
     if(logger!= NULL){
         log_destroy(logger);
     }
@@ -75,4 +79,10 @@ void liberar_memoria(){
     }
     
     
+}
+
+void destruir_stick_info(void* elemento) {
+    t_stick_info* stick = (t_stick_info*) elemento;
+    free(stick->puerto);
+    free(stick);
 }

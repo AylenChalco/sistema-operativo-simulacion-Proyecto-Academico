@@ -29,5 +29,13 @@ extern int conexion_k_memory;
 extern int conexion_m_stick;
 
 extern uint32_t * pid;
+extern t_list* lista_sticks;
+
+extern uint32_t tamanio_maximo_segmento;
+
+typedef struct {
+    uint32_t fd;
+    char* puerto;
+} t_stick_info;
 
 #endif

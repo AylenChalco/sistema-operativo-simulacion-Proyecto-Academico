@@ -8,9 +8,14 @@ pthread_mutex_t mutex_memoria_usuario = PTHREAD_MUTEX_INITIALIZER;
 
 static uint32_t memoria_total = 0;
 
+t_list* lista_memory_sticks;
+pthread_mutex_t mutex_memory_sticks;
+
 void km_init() {
     lista_procesos_km = list_create();
     lista_huecos_libres = list_create();
+    lista_memory_sticks = list_create();
+    pthread_mutex_init(&mutex_memory_sticks, NULL);
 }
 
 static uint32_t _match_pid;  // variable auxiliar para el pid a buscar
@@ -152,7 +157,7 @@ void km_crear_proceso(uint32_t pid, char* path_relativo) {
     }
     fclose(archivo);
 
-        pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_procesos_km);
     list_add(lista_procesos_km, proceso);
     pthread_mutex_unlock(&mutex_procesos_km);
 
@@ -255,6 +260,32 @@ bool km_actualizar_registros(uint32_t pid, const t_registros_cpu* registros_nuev
     pthread_mutex_unlock(&mutex_procesos_km);
 
     return true;
+}
+
+void km_registrar_memory_stick(int fd, uint32_t tamanio, char* puerto, uint32_t largo_puerto){
+    pthread_mutex_lock(&mutex_memory_sticks);
+
+    t_memory_stick* ms = malloc(sizeof(t_memory_stick));
+
+    if (ms == NULL) {
+        pthread_mutex_unlock(&mutex_memory_sticks);
+        log_error(logger, "No se pudo reservar memoria para registrar el Memory Stick");
+        return;
+    }
+
+    ms->fd = fd;
+    ms->base_global = memoria_total;
+    ms->tamanio = tamanio;
+    ms->puerto = puerto;
+    ms->largo_puerto = largo_puerto;
+
+    
+    pthread_mutex_init(&ms->mutex_socket, NULL); //Cada stick protege independientemente su conexión
+
+    list_add(lista_memory_sticks, ms); //eliminar esta lista cuando se cierra el programa?donde?
+
+    pthread_mutex_unlock(&mutex_memory_sticks);
+
 }
 
 void km_agregar_memoria(uint32_t tamanio) {
@@ -510,21 +541,390 @@ bool km_eliminar_segmento(uint32_t pid, uint32_t id_segmento) {
     return true;
 }
 
-bool km_leer_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, void* destino) {
+bool km_finalizar_proceso(uint32_t pid) {
+    pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    int indice_proceso = -1;
+    t_proceso_km* proceso = NULL;
+
+    // Se busca el proceso y su posición dentro de la lista.
+    for (int i = 0; i < list_size(lista_procesos_km); i++) {
+        t_proceso_km* proceso_actual = list_get(lista_procesos_km, i);
+
+        if (proceso_actual->pid == pid) {
+            indice_proceso = i;
+            proceso = proceso_actual;
+            break;
+        }
+    }
+
+    if (proceso == NULL) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+        log_error(logger, "## PID: %u - No se pudo finalizar: proceso inexistente", pid);
+        return false;
+    }
+
     /*
-        Implementación temporal.
-        Todavía falta leer los bytes reales desde los Memory Sticks.
+     * Los huecos se preparan antes de modificar las estructuras globales.
+     * De esta forma, si falla una reserva, el proceso permanece intacto.
      */
-    log_warning(logger, "Lectura pendiente de Memory Stick - PID: %u - Dirección: %u - Tamaño: %u", pid, direccion_logica, tamanio);
-    return false;
+    t_list* huecos_nuevos = list_create();
+    uint32_t memoria_liberada = 0;
+
+    for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
+        t_segmento* segmento = list_get(proceso->tabla_segmentos, i);
+
+        t_hueco_libre* hueco = malloc(sizeof(t_hueco_libre));
+
+        if (hueco == NULL) {
+            list_destroy_and_destroy_elements(huecos_nuevos, free);
+
+            pthread_mutex_unlock(&mutex_memoria_usuario);
+            pthread_mutex_unlock(&mutex_procesos_km);
+
+            log_error(logger, "## PID: %u - No se pudo reservar memoria para liberar sus segmentos", pid);
+            return false;
+        }
+
+        hueco->base = segmento->base;
+        hueco->tamanio = segmento->limite;
+
+        memoria_liberada += segmento->limite;
+
+        list_add(huecos_nuevos, hueco);
+    }
+
+    // Los espacios ocupados por los segmentos vuelven a estar disponibles.
+    while (list_size(huecos_nuevos) > 0) {
+        t_hueco_libre* hueco = list_remove(huecos_nuevos, 0);
+        list_add(lista_huecos_libres, hueco);
+    }
+
+    list_destroy(huecos_nuevos);
+
+    list_remove(lista_procesos_km, indice_proceso); // El proceso deja de formar parte de Kernel Memory
+
+    list_destroy_and_destroy_elements(proceso->tabla_segmentos, free); // Se eliminan todos los segmentos del proceso
+    
+    list_destroy_and_destroy_elements(proceso->instrucciones, free);// Se eliminan todas las instrucciones que se habian leido del txt
+
+    free(proceso);
+
+    unir_huecos_contiguos();//Se consolidan los espacios liberados que sean contiguos.
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    log_info(logger, "## PID: %u - Proceso finalizado - Memoria liberada: %u bytes", pid, memoria_liberada);
+
+    return true;
 }
 
-bool km_escribir_datos(uint32_t pid, uint32_t direccion, uint32_t tamanio, const void* contenido) {
-    /*
-        Implementación temporal.
-        Todavía falta escribir los bytes reales en los Memory Sticks.
-     */
-    log_warning(logger, "Escritura pendiente de Memory Stick - PID: %u - Dirección: %u - Tamaño: %u", pid, direccion, tamanio);
 
-    return false;
+static t_memory_stick* buscar_stick_y_bloquear(uint32_t direccion_fisica) {
+    pthread_mutex_lock(&mutex_memory_sticks);
+
+    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+        t_memory_stick* stick = list_get(lista_memory_sticks, i);
+
+        uint64_t inicio = stick->base_global;
+        uint64_t fin = inicio + stick->tamanio;
+
+        if ((uint64_t) direccion_fisica >= inicio && (uint64_t) direccion_fisica < fin) {
+            //Se bloquea el socket antes de liberar la lista para impedir que otra petición utilice la misma conexión
+            pthread_mutex_lock(&stick->mutex_socket);
+            pthread_mutex_unlock(&mutex_memory_sticks);
+            return stick;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_memory_sticks);
+    return NULL;
+}
+
+static bool leer_fragmento_stick(t_memory_stick* stick, uint32_t direccion_local, uint32_t tamanio, void* destino) {
+    t_paquete* solicitud = paquete_create(MSG_MS_LEER_DATOS);
+
+    buffer_add_uint32(solicitud->buffer, direccion_local);
+    buffer_add_uint32(solicitud->buffer, tamanio);
+
+    paquete_enviar(solicitud, stick->fd);
+    paquete_destroy(solicitud);
+
+    t_paquete* respuesta = paquete_recibir(stick->fd);
+
+    pthread_mutex_unlock(&stick->mutex_socket);
+
+    if (respuesta == NULL || respuesta->codigo_operacion != MSG_OK || respuesta->buffer == NULL || respuesta->buffer->size < sizeof(uint32_t)) {
+        if (respuesta != NULL) {
+            paquete_destroy(respuesta);
+        }
+        return false;
+    }
+
+    uint32_t tamanio_recibido = buffer_read_uint32(respuesta->buffer);
+    uint32_t bytes_disponibles = respuesta->buffer->size - respuesta->buffer->offset;
+
+    if (tamanio_recibido != tamanio || bytes_disponibles < tamanio_recibido) {
+        paquete_destroy(respuesta);
+        return false;
+    }
+
+    if (tamanio_recibido > 0) buffer_read(respuesta->buffer, destino, tamanio_recibido);
+
+    paquete_destroy(respuesta);
+    return true;
+}
+
+static bool escribir_fragmento_stick(t_memory_stick* stick, uint32_t direccion_local, uint32_t tamanio, const void* contenido) {
+    t_paquete* solicitud = paquete_create(MSG_MS_ESCRIBIR_DATOS);
+
+    buffer_add_uint32(solicitud->buffer, direccion_local);
+    buffer_add_uint32(solicitud->buffer, tamanio);
+
+    if (tamanio > 0) {
+        buffer_add(solicitud->buffer, (void*) contenido, tamanio);
+    }
+
+    paquete_enviar(solicitud, stick->fd);
+    paquete_destroy(solicitud);
+
+    t_paquete* respuesta = paquete_recibir(stick->fd);
+
+    pthread_mutex_unlock(&stick->mutex_socket);
+
+    if (respuesta == NULL) return false;
+
+    bool escritura_correcta = respuesta->codigo_operacion == MSG_OK;
+
+    paquete_destroy(respuesta);
+    return escritura_correcta;
+}
+
+bool km_leer_fisica(uint32_t direccion_fisica, uint32_t tamanio, void* destino) {
+    if (tamanio == 0) return true;
+    if (destino == NULL) return false;
+
+    uint32_t bytes_leidos = 0;
+
+    while (bytes_leidos < tamanio) {
+        uint32_t direccion_actual =
+            direccion_fisica + bytes_leidos;
+
+        t_memory_stick* stick =
+            buscar_stick_y_bloquear(direccion_actual);
+
+        if (stick == NULL) {
+            log_error(logger, "No existe un Memory Stick para la dirección física %u", direccion_actual);
+            return false;
+        }
+
+        uint32_t direccion_local = direccion_actual - stick->base_global;
+        uint32_t espacio_en_stick = stick->tamanio - direccion_local;
+        uint32_t bytes_pendientes = tamanio - bytes_leidos;
+        uint32_t tamanio_fragmento = bytes_pendientes < espacio_en_stick ? bytes_pendientes : espacio_en_stick;
+
+        bool lectura_correcta = leer_fragmento_stick(stick, direccion_local, tamanio_fragmento, (char*) destino + bytes_leidos);
+
+        if (!lectura_correcta) {
+            log_error(logger, "Error leyendo Memory Stick - Dirección física: %u - Tamaño: %u", direccion_actual, tamanio_fragmento);
+            return false;
+        }
+
+        bytes_leidos += tamanio_fragmento;
+    }
+
+    return true;
+}
+
+bool km_escribir_fisica(uint32_t direccion_fisica, uint32_t tamanio, const void* contenido) {
+    if (tamanio == 0) return true;
+    if (contenido == NULL) return false;
+
+    uint32_t bytes_escritos = 0;
+
+    while (bytes_escritos < tamanio) {
+        uint32_t direccion_actual = direccion_fisica + bytes_escritos;
+
+        t_memory_stick* stick = buscar_stick_y_bloquear(direccion_actual);
+
+        if (stick == NULL) {
+            log_error(logger, "No existe un Memory Stick para la dirección física %u", direccion_actual);
+            return false;
+        }
+
+        uint32_t direccion_local = direccion_actual - stick->base_global;
+        uint32_t espacio_en_stick = stick->tamanio - direccion_local;
+        uint32_t bytes_pendientes = tamanio - bytes_escritos;
+        uint32_t tamanio_fragmento = bytes_pendientes < espacio_en_stick ? bytes_pendientes : espacio_en_stick;
+
+        bool escritura_correcta = escribir_fragmento_stick(stick, direccion_local, tamanio_fragmento, (const char*) contenido + bytes_escritos);
+
+        if (!escritura_correcta) {
+            log_error(logger, "Error escribiendo Memory Stick - Dirección física: %u - Tamaño: %u", direccion_actual, tamanio_fragmento);
+            return false;
+        }
+
+        bytes_escritos += tamanio_fragmento;
+    }
+
+    return true;
+}
+
+bool km_mover_rango_fisico(uint32_t direccion_origen, uint32_t direccion_destino, uint32_t tamanio) {
+    if (tamanio == 0 || direccion_origen == direccion_destino) {
+        return true;
+    }
+
+    void* contenido = malloc(tamanio);
+
+    if (contenido == NULL) {
+        log_error(logger, "No se pudo reservar memoria para mover %u bytes", tamanio);
+        return false;
+    }
+
+    bool lectura_correcta = km_leer_fisica(direccion_origen, tamanio, contenido);
+
+    if (!lectura_correcta) {
+        free(contenido);
+        return false;
+    }
+
+    bool escritura_correcta = km_escribir_fisica(direccion_destino, tamanio, contenido);
+
+    free(contenido);
+
+    return escritura_correcta;
+}
+
+//busca segmento por su identificador dentr de la tabla de segmentos de un proceso
+static t_segmento* buscar_segmento_por_id(t_proceso_km* proceso, uint32_t id_segmento) {
+    if (proceso == NULL) return NULL;
+
+    for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
+        t_segmento* segmento =
+            list_get(proceso->tabla_segmentos, i);
+
+        if (segmento->id == id_segmento) return segmento;
+    }
+    return NULL;
+}
+
+//traduce dirección lógica perteneciente a un proceso a una dirección física global
+static bool traducir_direccion_logica_sin_lock(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, uint32_t* direccion_fisica) {
+//supone que mutex_procesos_km y mutex_memoria_usuario ya están bloqueados, por eso es sin lock
+
+    if (direccion_fisica == NULL) {
+        log_error(logger, "## PID: %u - No se pudo traducir la dirección: salida inválida", pid);
+        return false;
+    }
+
+    uint32_t tamanio_maximo_segmento = config_get_int_value(config, "SEGMENT_MAX_SIZE");
+
+    if (tamanio_maximo_segmento == 0) { //No pude ser cero
+        log_error(logger, "SEGMENT_MAX_SIZE no puede ser cero");
+        return false;
+    }
+
+    uint32_t id_segmento = direccion_logica / tamanio_maximo_segmento;
+    uint32_t desplazamiento = direccion_logica % tamanio_maximo_segmento;
+
+    t_proceso_km* proceso = buscar_proceso(pid);
+
+    if (proceso == NULL) {
+        log_error(logger, "## PID: %u - No existe el proceso para traducir la dirección", pid);
+        return false;
+    }
+
+    t_segmento* segmento = buscar_segmento_por_id(proceso, id_segmento);
+
+    if (segmento == NULL) {
+        log_error(logger, "## PID: %u - No existe el segmento %u", pid, id_segmento);
+        return false;
+    }
+
+    uint64_t fin_operacion = (uint64_t) desplazamiento + tamanio;
+
+    if (fin_operacion > segmento->limite) {//Si la operación supera el límite de segmento, el acceso prodce un segmentation fault
+        log_error(logger, "## PID: %u - SEG_FAULT - Segmento: %u - Desplazamiento: %u - Tamaño: %u - Límite: %u",
+            pid, id_segmento, desplazamiento, tamanio,segmento->limite);
+
+        return false;
+    }
+
+    *direccion_fisica = segmento->base + desplazamiento;
+    return true;
+}
+
+bool km_leer_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, void* destino) {
+    if (destino == NULL && tamanio > 0) {
+        log_error(logger, "## PID: %u - Buffer de destino inválido para lectura", pid);
+        return false;
+    }
+
+    pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    uint32_t direccion_fisica = 0;
+
+    bool traduccion_correcta = traducir_direccion_logica_sin_lock(pid, direccion_logica, tamanio, &direccion_fisica);
+
+    if (!traduccion_correcta) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+        return false;
+    }
+
+    // Los mutex todavía están bloqueados durante la lectura para evitar que una compactación cambie la base física del segmento
+    bool lectura_correcta = km_leer_fisica(direccion_fisica, tamanio, destino);
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    if (!lectura_correcta) {
+        log_error(logger, "## PID: %u - Error leyendo la dirección física %u", pid, direccion_fisica);
+        return false;
+    }
+
+    log_info(logger, "## PID: %u - Lectura - Dir. Física: %u - Tamaño: %u", pid, direccion_fisica, tamanio);
+
+    return true;
+}
+
+bool km_escribir_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio, const void* contenido) {
+
+    if (contenido == NULL && tamanio > 0) {
+        log_error(logger, "## PID: %u - Contenido inválido para escritura", pid);
+        return false;
+    }
+
+    pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+
+    uint32_t direccion_fisica = 0;
+
+    bool traduccion_correcta =
+        traducir_direccion_logica_sin_lock(pid, direccion_logica, tamanio, &direccion_fisica);
+
+    if (!traduccion_correcta) {
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+        return false;
+    }
+
+    bool escritura_correcta = km_escribir_fisica(direccion_fisica, tamanio, contenido);
+
+    pthread_mutex_unlock(&mutex_memoria_usuario);
+    pthread_mutex_unlock(&mutex_procesos_km);
+
+    if (!escritura_correcta) {
+        log_error(logger, "## PID: %u - Error escribiendo la dirección física %u", pid, direccion_fisica);
+        return false;
+    }
+
+    log_info(logger, "## PID: %u - Escritura - Dir. Física: %u - Tamaño: %u", pid, direccion_fisica, tamanio);
+
+    return true;
 }

@@ -8,6 +8,8 @@
 #include "comunicaciones_cpu.h"
 #include "ciclo_cpu.h"
 
+
+
 void terminar_programa();
 
 #endif

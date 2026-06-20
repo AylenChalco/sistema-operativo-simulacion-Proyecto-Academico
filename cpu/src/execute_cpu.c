@@ -1,6 +1,7 @@
 #include "execute_cpu.h"
 
-bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
+bool execute(t_instruccion* instruccion, t_contexto_ejecucion* contexto, bool* hubo_segmentation_fault) {
+    *hubo_segmentation_fault = false; //Por defecto, la instrucción no produce un segmentation fault.
 
     switch(instruccion->opcode) {
         case NOOP:
@@ -23,16 +24,25 @@ bool execute(t_instruccion* instruccion,t_contexto_ejecucion* contexto) {
         case JNZ:
             return ejecutar_jnz(instruccion,contexto);
 
-        case MOV_IN:    //al implementar MMU van a cambiar movin movout y copymem, 
-            ejecutar_mov_in(instruccion, contexto);
+        case MOV_IN:
+            if (!ejecutar_mov_in(instruccion, contexto)) {
+                *hubo_segmentation_fault = true;
+                return false;
+            }
             return true;
 
         case MOV_OUT:
-            ejecutar_mov_out(instruccion, contexto);
+            if (!ejecutar_mov_out(instruccion, contexto)) {
+                *hubo_segmentation_fault = true;
+                return false;
+            }
             return true;
 
         case COPY_MEM:
-            ejecutar_copy_mem(instruccion, contexto);
+            if (!ejecutar_copy_mem(instruccion, contexto)) {
+                *hubo_segmentation_fault = true;
+                return false;
+            }
             return true;
         case INIT_PROC:
             ejecutar_init_proc(instruccion, contexto);
@@ -194,35 +204,18 @@ bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     return true;
 }
-/*
-void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
-    // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
-    t_paquete* paquete = paquete_create(MSG_MOV_IN); //Despues entraran mas datos al paquete
-    paquete_enviar(paquete, conexion_k_memory);
-    paquete_destroy(paquete);
-    
-    //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
-    t_msg_tipo tipo;
-    recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
-    if(tipo != MSG_OK) {
-        log_error(logger,"Kernel Memory no respondió OK en MOV_IN");}
-    else{
-        log_info(logger, "MOV_IN realizado");
-    }
-}*/
 
-void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+bool ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     uint32_t dir_logica = leer_registro(contexto, SI);
 
     t_registro registro_destino = obtener_registro(contexto, instruccion->reg1);
 
-    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro_destino.tamanio,TAM_MAX_SEGMENTO);
+    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro_destino.tamanio, tamanio_maximo_segmento);
 
-    if(dir.segmentation_fault) {
-        enviar_seg_fault(contexto);
-        return;
+    if (dir.segmentation_fault) {
+        return false; // Se informa al ciclo de instrucción que debe finalizar la ráfaga
     }
 
     t_paquete* paquete = paquete_create(MSG_MOV_IN);
@@ -244,37 +237,21 @@ void ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto)
     paquete_destroy(respuesta);
 
     log_info(logger,"PID: %u - Acción: LEER - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
+
+    return true;
 }
 
-/*
-void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
-  
-    // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
-    t_paquete* paquete = paquete_create(MSG_MOV_OUT); //Despues entraran mas datos al paquete
-    paquete_enviar(paquete, conexion_k_memory);
-    paquete_destroy(paquete);
 
-    //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
-    t_msg_tipo tipo;
-    recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
-    if(tipo != MSG_OK) {
-        log_error(logger,"Kernel Memory no respondió OK en MOV_IN");}
-    else{
-        log_info(logger, "MOV_OUT realizado");
-    }
-}*/
-
-void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+bool ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     uint32_t dir_logica = leer_registro(contexto, DI);
 
     t_registro registro = obtener_registro(contexto, instruccion->reg1);
 
-    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro.tamanio,TAM_MAX_SEGMENTO);
+    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro.tamanio, tamanio_maximo_segmento);
 
-    if(dir.segmentation_fault) {
-        enviar_seg_fault(contexto);
-        return;
+    if (dir.segmentation_fault) {
+        return false; //Se informa al ciclo de instrucción que debe finalizar la ráfaga
     }
 
     uint32_t valor = leer_registro(contexto, instruccion->reg1);
@@ -299,27 +276,12 @@ void ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
     paquete_destroy(respuesta);
 
     log_info(logger,"PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
+
+    return true;
 }
 
-/*
-void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
-    // Enviar lectura/escritura de memoria (IMPORTANTE QUE SEA CON PAQUETES!!)
-    t_paquete* paquete = paquete_create(MSG_COPY_MEM); //Despues entraran mas datos al paquete
-    paquete_enviar(paquete, conexion_k_memory);
-    paquete_destroy(paquete); 
- 
-     //## Para Check-2 , con que reciba un MSG_OK como respuesta alcanza
-    t_msg_tipo tipo;
-    recv(conexion_k_memory,&tipo,sizeof(t_msg_tipo),MSG_WAITALL);
-    if(tipo != MSG_OK) {
-        log_error(logger,"Kernel Memory no respondió OK en COPY_MEM");}
-    else{
-        log_info(logger, "COPY_MEM realizado");
-    }
-}*/
-
-void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+bool ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     uint32_t tamanio = leer_registro(contexto, instruccion->reg1);
 
@@ -327,13 +289,12 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
     uint32_t destino_logico = leer_registro(contexto, DI);
 
-    t_direccion_fisica origen = traducir_direccion(contexto,origen_logico,tamanio,TAM_MAX_SEGMENTO);
+    t_direccion_fisica origen = traducir_direccion(contexto,origen_logico,tamanio, tamanio_maximo_segmento);
 
-    t_direccion_fisica destino = traducir_direccion(contexto,destino_logico,tamanio,TAM_MAX_SEGMENTO);
+    t_direccion_fisica destino = traducir_direccion(contexto,destino_logico,tamanio, tamanio_maximo_segmento);
 
-    if(origen.segmentation_fault || destino.segmentation_fault) {
-        enviar_seg_fault(contexto);
-        return;
+    if (origen.segmentation_fault || destino.segmentation_fault) {
+        return false; //El origen o el destino se encuentra fuera de los límites del segmento
     }
 
     t_paquete* paquete = paquete_create(MSG_COPY_MEM);
@@ -357,6 +318,8 @@ void ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
     log_info(logger,"PID: %u - COPY_MEM - Origen: %u - Destino: %u - Tamaño: %u",
             contexto->pid,origen.direccion_fisica,destino.direccion_fisica,tamanio);
+
+    return true;
 }
 
 bool ejecutar_init_proc(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
@@ -476,11 +439,53 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
         }
         case MUTEX_CREATE:
         case MUTEX_LOCK:
-        case MUTEX_UNLOCK:
+        case MUTEX_UNLOCK: {
+            if (instruccion->nombre_mutex == NULL) {
+                log_error(logger, "No se pudo enviar la syscall de Mutex: nombre inválido - PID: %u", contexto->pid);
+                return false;
+            }
+
+            t_msg_tipo codigo_mensaje;
+            const char* nombre_syscall;
+
+            switch (instruccion->opcode) {
+                case MUTEX_CREATE:
+                    codigo_mensaje = MSG_MUTEX_CREATE;
+                    nombre_syscall = "MUTEX_CREATE";
+                    break;
+
+                case MUTEX_LOCK:
+                    codigo_mensaje = MSG_MUTEX_LOCK;
+                    nombre_syscall = "MUTEX_LOCK";
+                    break;
+
+                case MUTEX_UNLOCK:
+                    codigo_mensaje = MSG_MUTEX_UNLOCK;
+                    nombre_syscall = "MUTEX_UNLOCK";
+                    break;
+
+                default:
+                    log_error(logger, "Opcode de Mutex inesperado");
+                    return false;
+            }
+
+            t_paquete* paquete = paquete_create(codigo_mensaje);
+
+            buffer_add_uint32(paquete->buffer, contexto->pid);
+            buffer_add_string(paquete->buffer, instruccion->nombre_mutex);
+
+            paquete_enviar(paquete, conexion_k_scheduler);
+            paquete_destroy(paquete);
+
+            log_info(logger, "Syscall %s enviada al Kernel Scheduler - PID: %u - Mutex: %s", nombre_syscall, contexto->pid, instruccion->nombre_mutex);
+
+            return false;
+        }
+
         case EXIT: {
             t_msg_tipo tipo = MSG_EXIT;
 
-            send(conexion_k_scheduler, &tipo, sizeof(tipo), 0);
+            send(conexion_k_scheduler, &tipo, sizeof(t_msg_tipo), 0);
             send(conexion_k_scheduler, &(contexto->pid), sizeof(uint32_t), 0);
 
             log_info(logger, "Syscall EXIT enviada al Kernel Scheduler - PID: %u", contexto->pid);
