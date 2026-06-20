@@ -9,6 +9,13 @@ int main(int argc, char* argv[]) {
     /*---------------- RESERVO MEMORIA ----------------*/
     inicializar_memoria();
 
+    /*---------------- CONEXION A CPUs (SERVIDOR) ----------------*/
+    int fd_servidor = iniciar_servidor_cpu();
+    if (fd_servidor < 0){
+        cleanup();
+        exit(EXIT_FAILURE);
+    }
+    
     /*---------------- CONEXION A KERNEL MEMORY (CLIENTE) ----------------*/
     int fd_kernel = conectar_kernel_memory();
     if (fd_kernel < 0){
@@ -18,12 +25,6 @@ int main(int argc, char* argv[]) {
     /*---------------- MONITOREA SI KERNEL MEMORY ESTÁ CONECTADO ----------------*/
     iniciar_escucha_kernel(fd_kernel);
 
-    /*---------------- CONEXION A CPUs (SERVIDOR) ----------------*/
-    int fd_servidor = iniciar_servidor_cpu();
-    if (fd_servidor < 0){
-        cleanup();
-        exit(EXIT_FAILURE);
-    }
     /*---------------- LOOP PRINCIPAL ----------------*/
     esperar_cpus(fd_servidor);
 

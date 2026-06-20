@@ -125,7 +125,7 @@ bool solicitar_contexto_a_memory(uint32_t pid, t_contexto_ejecucion* contexto) {
     return true;
 }
 
-void ejecutar_ciclo_cpu() {
+void ejecutar_ciclo_cpu(char* ip_stick, uint32_t id_cpu) {
 
     log_info(logger, "## Inicio ciclo de ejecucion");
 
@@ -154,6 +154,12 @@ void ejecutar_ciclo_cpu() {
 
                 if (bytes_pid != sizeof(uint32_t)) {
                     log_error(logger, "No se pudo recibir correctamente el PID de Kernel Scheduler");
+                    return;
+                }
+
+                //antes de ejecutar el proceso se incorporan los Memory Sticks conectados 
+                if (!actualizar_lista_sticks(conexion_k_memory, ip_stick, id_cpu)) {
+                    log_error(logger, "No se pudo actualizar la lista de Memory Sticks");
                     return;
                 }
 
@@ -207,8 +213,7 @@ void ejecutar_ciclo_cpu() {
 
             default:
 
-                log_warning(logger,
-                            "Mensaje de Scheduler desconocido. No llego ningun PID del proximo proceso");
+                log_warning(logger, "Mensaje de Scheduler desconocido. No llego ningun PID del proximo proceso");
 
                 break;
         }

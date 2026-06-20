@@ -109,6 +109,7 @@ t_list* solicitar_lista_sticks(int fd_kernel_memory) {
         stick->puerto = puerto;
         stick->base = base_global;
         stick->tamanio = tamanio;
+        stick->fd = -1;
 
         /*Formato de stick guardada en CPU
           fd: ?? Se agrega cuando conecta
@@ -127,6 +128,54 @@ t_list* solicitar_lista_sticks(int fd_kernel_memory) {
     return lista_sticks;
 }
 
+bool actualizar_lista_sticks(int fd_kernel_memory, char* ip_stick, uint32_t id_cpu) {
+    t_list* lista_recibida = solicitar_lista_sticks(fd_kernel_memory);
+
+    if (lista_recibida == NULL) return false;
+
+    bool actualizacion_correcta = true;
+
+    while (list_size(lista_recibida) > 0) {
+        t_stick_info* nueva_stick = list_remove(lista_recibida, 0);
+
+        bool ya_conectada = false;
+
+        //la base global identifica la posición de la Stick dentro de la memoria física total
+        for (int i = 0; i < list_size(lista_sticks); i++) {
+            t_stick_info* stick_actual = list_get(lista_sticks, i);
+
+            if (stick_actual->base == nueva_stick->base) {
+                ya_conectada = true;
+                break;
+            }
+        }
+
+        if (ya_conectada) {
+            free(nueva_stick->puerto);
+            free(nueva_stick);
+            continue;
+        }
+
+        if (conectar_memory_stick(nueva_stick, ip_stick) < 0) {
+            log_error(logger, "No se pudo conectar a la nueva Memory Stick en puerto %s", nueva_stick->puerto);
+            free(nueva_stick->puerto);
+            free(nueva_stick);
+
+            actualizacion_correcta = false;
+            continue;
+        }
+
+        enviar_id(id_cpu, nueva_stick->fd, "MEMORY STICK");
+
+        list_add(lista_sticks, nueva_stick);
+
+        log_info(logger, "## Nueva Memory Stick agregada - Puerto: %s - Base: %u - Tamaño: %u", nueva_stick->puerto, nueva_stick->base, nueva_stick->tamanio);
+    }
+
+    list_destroy(lista_recibida);
+
+    return actualizacion_correcta;
+}
 
 //ACLARACION: Despues la ip stick sera propia de cada config stick
 bool conectar_todas_las_sticks(t_list* lista_sticks, char* ip_stick, int id_cpu) {

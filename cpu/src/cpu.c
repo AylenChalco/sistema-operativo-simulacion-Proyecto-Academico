@@ -103,7 +103,7 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- ESPERA ---------------- */
     // Para testing continuo:
-    ejecutar_ciclo_cpu();
+    ejecutar_ciclo_cpu(ip_stick, (uint32_t) id_cpu);
     // Para salir Ctrl+C
     
     /* ---------------- LIBERAR MEMORIA ---------------- */
