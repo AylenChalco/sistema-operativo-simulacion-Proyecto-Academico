@@ -11,10 +11,6 @@ static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_mo
         log_error(logger, "Fallo conexion a %s en %s:%s", nombre_modulo, ip, puerto);
         return -1;
     }
-
-    //t_msg_tipo hs = MSG_HANDSHAKE_CPU;
-
-    log_info(logger, "Enviando handshake a %s", nombre_modulo);
     
     //ENVIA HANDSHAKE Y VALIDA ENVIO
     
@@ -44,12 +40,8 @@ int conectar_y_handshake_scheduler(char* ip, char* puerto) {
 int conectar_y_handshake_memory(char* ip, char* puerto) {
     return conectar_y_handshake_generico(ip, puerto, "KERNEL MEMORY");
     }
-//MEMORY STICK
-int conectar_y_handshake_stick(char* ip, char* puerto) {
-    return conectar_y_handshake_generico(ip, puerto, "MEMORY STICK");
-    }
 
-//Cierra conexiones
+//Cierra todas las conexiones
 void cerrar_conexiones(){
     if (conexion_k_scheduler != -1) {
         close(conexion_k_scheduler);
@@ -65,6 +57,7 @@ void cerrar_conexiones(){
 
 } 
 
+//Recibe lista de Sticks disponibles del Memory tras la conexion
 t_list* solicitar_lista_sticks(int fd_kernel_memory) {
 
     t_paquete* pedido = paquete_create(MSG_SOLICITAR_LISTA_STICKS);
@@ -89,7 +82,7 @@ t_list* solicitar_lista_sticks(int fd_kernel_memory) {
     t_list* lista_sticks = list_create();
 
     for (uint32_t i = 0; i < cantidad_sticks; i++) {
-        char* puerto = buffer_read_string(respuesta->buffer); // ya viene con malloc adentro
+        char* puerto = buffer_read_string(respuesta->buffer);
         uint32_t base_global = buffer_read_uint32(respuesta->buffer);
         uint32_t tamanio = buffer_read_uint32(respuesta->buffer);
 
@@ -98,7 +91,11 @@ t_list* solicitar_lista_sticks(int fd_kernel_memory) {
         stick->base = base_global;
         stick->tamanio = tamanio;
 
-        log_info(logger, "Puerto: %s - Base: %u - Tamanio %u", puerto, base_global, tamanio);
+        /*Formato de stick guardada en CPU
+          fd: ?? Se agrega cuando conecta
+          puerto
+          base
+          tamanio*/
 
         list_add(lista_sticks, stick);
     }
@@ -111,42 +108,54 @@ t_list* solicitar_lista_sticks(int fd_kernel_memory) {
     return lista_sticks;
 }
 
-bool conectar_a_sticks(t_list* lista_sticks, char* ip_stick, int id_cpu) {
+/*
+ * lista_sticks contiene TODAS las Memory Sticks registradas en Kernel Memory.
+ *
+ * Cada elemento de la lista es un t_stick_info:
+ *
+ * typedef struct {
+ *     char* puerto;      // Puerto donde escucha la Memory Stick
+ *     uint32_t base;     // Base global asignada por Kernel Memory
+ *     uint32_t tamanio;  // Tamaño de la Memory Stick
+ *     int fd;            // Socket CPU <-> Stick
+ * } t_stick_info;
+ *
+ * La CPU recibe esta información desde Kernel Memory mediante
+ * MSG_LISTA_STICKS y luego establece una conexión directa con cada Stick.
+ */
+//ACLARACION: Despues la ip stick sera propia de cada config stick
+bool conectar_todas_las_sticks(t_list* lista_sticks, char* ip_stick, int id_cpu) {
 
     for (int i = 0; i < list_size(lista_sticks); i++) {
         t_stick_info* stick = list_get(lista_sticks, i);
 
-        // 1. Conectar + handshake (esto ya hace: crear_conexion, enviar_handshake, recibir_confirmacion)
-        int fd = conectar_y_handshake_stick(ip_stick, stick->puerto);
+        //Conectar con al STICK
+        int fd = conectar_memory_stick(stick, ip_stick);
 
         if (fd < 0) {
             log_error(logger, "No se pudo conectar al Memory Stick en puerto %s", stick->puerto);
             return false;
         }
 
-        // 2. Enviar el ID de este CPU al stick
+        //Enviar el ID de este CPU al stick
         enviar_id(id_cpu, fd, "MEMORY STICK");
-
-        // 3. Guardar el fd en la estructura para usarlo después
-        stick->fd = fd;
-
-        log_info(logger, "## Conectado a Memory Stick - Puerto: %s - FD: %d", stick->puerto, fd);
     }
 
     return true;
 }
 
-/*
-int conectar_memory_stick(t_stick_info* stick, char* ip_stick) {
+
+int conectar_memory_stick(t_stick_info* stick, char* ip_stick) { 
 
     int conexion = crear_conexion(ip_stick, stick->puerto);
 
     if(conexion < 0) {
         log_error(logger, "Fallo conexion a Memory Stick - Puerto: %s", stick->puerto);
+        //Si una sola conexion con stick falla, cierro TODO 
         return -1;
     }
 
-    log_info(logger, "Enviando handshake a Memory Stick - Puerto: %s", stick->puerto);
+    log_info(logger, "Enviando handshake a Memory Stick - Puerto: %s", stick->puerto); //Sacar despues
 
     if(enviar_handshake(conexion, MSG_HANDSHAKE_CPU, logger, "MEMORY STICK") < 0) {
         close(conexion);
@@ -155,19 +164,14 @@ int conectar_memory_stick(t_stick_info* stick, char* ip_stick) {
 
     t_msg_tipo respuesta;
 
-    if(recibir_confirmacion(conexion,
-                            &respuesta,
-                            logger,
-                            "MEMORY STICK") < 0) {
-
+    if(recibir_confirmacion(conexion,&respuesta,logger,"MEMORY STICK") < 0) {
         close(conexion);
         return -1;
     }
 
     stick->fd = conexion;
 
-    log_info(logger,
-             "## Conectado a Memory Stick - FD: %d - Puerto: %s - Base: %u - Tamaño: %u",
+    log_info(logger,"## Conectado a Memory Stick - FD: %d - Puerto: %s - Base: %u - Tamaño: %u",
              stick->fd,
              stick->puerto,
              stick->base,
@@ -176,7 +180,7 @@ int conectar_memory_stick(t_stick_info* stick, char* ip_stick) {
     return conexion;
 }
 
-*/
+
 void cerrar_conexiones_sticks(t_list* lista_sticks) {
     if (lista_sticks == NULL) return;
 
@@ -193,8 +197,6 @@ void enviar_id(uint32_t id, int socket, char* nombre_modulo){
         log_error(logger, "Error de Envio de ID %d a %s ", id, nombre_modulo );
         exit(EXIT_FAILURE);
     }
-
-    log_info(logger, "Envio exitoso de ID a %s", nombre_modulo);
 }
 
 bool solicitar_tamanio_maximo_segmento(int fd_kernel_memory, uint32_t* tamanio) {

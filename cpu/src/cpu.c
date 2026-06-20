@@ -92,7 +92,7 @@ int main(int argc, char* argv[]) {
         terminar_programa();
     }
 
-    bool conexion_sticks_ok = conectar_a_sticks(lista_sticks, ip_stick, id_cpu);
+    bool conexion_sticks_ok = conectar_todas_las_sticks(lista_sticks, ip_stick, id_cpu);
         if (!conexion_sticks_ok) {
             terminar_programa();
         }
