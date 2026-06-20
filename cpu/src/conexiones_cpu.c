@@ -1,6 +1,6 @@
 #include "conexiones_cpu.h"
 
-
+//CONEXION KERNEL Y MEMORY
 static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_modulo) {
 
     //CREA CONEXION
@@ -8,7 +8,7 @@ static int conectar_y_handshake_generico(char* ip, char* puerto, char* nombre_mo
 
     //VALIDAR CONEXION
     if (conexion < 0) {
-        log_error(logger, "Fallo conexion a %s en %s:%s", nombre_modulo, ip, puerto);
+        log_error(logger, "## Fallo conexion a %s en %s:%s", nombre_modulo, ip, puerto);
         return -1;
     }
     
@@ -45,17 +45,36 @@ int conectar_y_handshake_memory(char* ip, char* puerto) {
 void cerrar_conexiones(){
     if (conexion_k_scheduler != -1) {
         close(conexion_k_scheduler);
-        log_info(logger, "Conexion Kernel Scheduler cerrada");
+        log_info(logger, "## Conexion Kernel Scheduler cerrada");
     }
 
     if (conexion_k_memory != -1) {
         close(conexion_k_memory);
-        log_info(logger, "Conexion Kernel Memory cerrada");
+        log_info(logger, "## Conexion Kernel Memory cerrada");
     }
 
     cerrar_conexiones_sticks(lista_sticks);
 
 } 
+
+// Funciones para MEMORY STICKS
+
+/*
+ * lista_sticks contiene TODAS las Memory Sticks registradas en Kernel Memory.
+ *
+ * Cada elemento de la lista es un t_stick_info:
+ *
+ * typedef struct {
+ *     char* puerto;      // Puerto donde escucha la Memory Stick
+ *     uint32_t base;     // Base global asignada por Kernel Memory
+ *     uint32_t tamanio;  // Tamaño de la Memory Stick
+ *     int fd;            // Socket CPU <-> Stick
+ * } t_stick_info;
+ *
+ * La CPU recibe esta información desde Kernel Memory mediante
+ * MSG_LISTA_STICKS y luego establece una conexión directa con cada Stick.
+ */
+
 
 //Recibe lista de Sticks disponibles del Memory tras la conexion
 t_list* solicitar_lista_sticks(int fd_kernel_memory) {
@@ -108,21 +127,7 @@ t_list* solicitar_lista_sticks(int fd_kernel_memory) {
     return lista_sticks;
 }
 
-/*
- * lista_sticks contiene TODAS las Memory Sticks registradas en Kernel Memory.
- *
- * Cada elemento de la lista es un t_stick_info:
- *
- * typedef struct {
- *     char* puerto;      // Puerto donde escucha la Memory Stick
- *     uint32_t base;     // Base global asignada por Kernel Memory
- *     uint32_t tamanio;  // Tamaño de la Memory Stick
- *     int fd;            // Socket CPU <-> Stick
- * } t_stick_info;
- *
- * La CPU recibe esta información desde Kernel Memory mediante
- * MSG_LISTA_STICKS y luego establece una conexión directa con cada Stick.
- */
+
 //ACLARACION: Despues la ip stick sera propia de cada config stick
 bool conectar_todas_las_sticks(t_list* lista_sticks, char* ip_stick, int id_cpu) {
 
@@ -187,6 +192,7 @@ void cerrar_conexiones_sticks(t_list* lista_sticks) {
     for (int i = 0; i < list_size(lista_sticks); i++) {
         t_stick_info* stick = list_get(lista_sticks, i);
         if (stick->fd > 0) {
+            log_info(logger, "## Conexion Memory Stick FD - %u cerrada", stick->fd );
             close(stick->fd);
         }
     }
