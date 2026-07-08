@@ -1,6 +1,0 @@
-NOOP
-NOOP
-MUTEX_LOCK recurso
-NOOP
-MUTEX_UNLOCK recurso
-EXIT
