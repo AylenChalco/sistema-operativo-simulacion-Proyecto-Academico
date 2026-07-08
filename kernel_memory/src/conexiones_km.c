@@ -208,7 +208,7 @@ void* atender_clientes_km(void* arg) {
                             }
 
                             break;
-                        }
+                            }
 
                         case KM_SEGMENTO_SIN_ESPACIO:
                             log_warning(logger, "## PID: %u - No hay espacio suficiente para crear el segmento %u", pid, id_segmento);
@@ -223,35 +223,7 @@ void* atender_clientes_km(void* arg) {
 
                             ok = false;
                             break;
-                    } else if (tipo == MSG_SUSPENDER_PROCESO) {
-                        uint32_t pid;
-                        recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-
-                        bool ok = km_suspender_proceso(pid);
-
-                        // Notificar al KS que terminó la suspensión
-                        t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
-                        pthread_mutex_lock(&mutex_envio_scheduler);
-                        send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
-                        pthread_mutex_unlock(&mutex_envio_scheduler);
-
-                        if (ok) {
-                            // Avisar que hay más memoria disponible para des-suspender otros
-                            notificar_scheduler(MSG_MEMORIA_DISPONIBLE);
-                        }
-
-                    } else if (tipo == MSG_DES_SUSPENDER_PROCESO) {
-                        uint32_t pid;
-                        recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-
-                        bool ok = km_des_suspender_proceso(pid);
-
-                        t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
-                        pthread_mutex_lock(&mutex_envio_scheduler);
-                        send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
-                        pthread_mutex_unlock(&mutex_envio_scheduler);
                     }
-
                     buffer_destroy(buffer);
 
                     t_paquete* respuesta = paquete_create(MSG_MEM_ALLOC);
@@ -264,7 +236,7 @@ void* atender_clientes_km(void* arg) {
                     pthread_mutex_unlock(&mutex_envio_scheduler);
 
                     paquete_destroy(respuesta);
-                    
+
                 } else if (tipo == MSG_MEM_FREE) {
                     t_buffer* buffer = buffer_recibir(fd_cliente);
 
@@ -376,6 +348,33 @@ void* atender_clientes_km(void* arg) {
                     pthread_mutex_unlock(&mutex_envio_scheduler);
 
                     paquete_destroy(respuesta);
+                } else if (tipo == MSG_SUSPENDER_PROCESO) {
+                    uint32_t pid;
+                    recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+                    bool ok = km_suspender_proceso(pid);
+
+                    // Notificar al KS que terminó la suspensión
+                    t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
+                    pthread_mutex_lock(&mutex_envio_scheduler);
+                    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+                    pthread_mutex_unlock(&mutex_envio_scheduler);
+
+                    if (ok) {
+                        // Avisar que hay más memoria disponible para des-suspender otros
+                        notificar_scheduler(MSG_MEMORIA_DISPONIBLE);
+                    }
+
+                } else if (tipo == MSG_DES_SUSPENDER_PROCESO) {
+                    uint32_t pid;
+                    recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+                    bool ok = km_des_suspender_proceso(pid);
+
+                    t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
+                    pthread_mutex_lock(&mutex_envio_scheduler);
+                    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+                    pthread_mutex_unlock(&mutex_envio_scheduler);
                 }
             }
             pthread_mutex_lock(&mutex_envio_scheduler);
