@@ -367,15 +367,23 @@ void* atender_clientes_km(void* arg) {
 
                 } else if (tipo == MSG_DES_SUSPENDER_PROCESO) {
                     uint32_t pid;
-                    recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+                    if (recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL) != sizeof(uint32_t)) {
+                        log_error(logger, "Error al recibir PID para des-suspender");
+                        continue;
+                    }
 
                     bool ok = km_des_suspender_proceso(pid);
 
-                    t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
+                    t_paquete* respuesta = paquete_create(MSG_DES_SUSPENDER_PROCESO);
+                    
+                    buffer_add_uint32(respuesta->buffer, pid);
+                    buffer_add_uint32(respuesta->buffer, ok ? 1 : 0);
+                    
                     pthread_mutex_lock(&mutex_envio_scheduler);
-                    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+                    paquete_enviar(respuesta, fd_cliente);
                     pthread_mutex_unlock(&mutex_envio_scheduler);
-                }
+
+                    paquete_destroy(respuesta);
             }
             pthread_mutex_lock(&mutex_envio_scheduler);
 
