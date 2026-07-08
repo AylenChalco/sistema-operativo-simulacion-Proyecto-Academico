@@ -293,7 +293,10 @@ void atender_io(int fd_cliente, t_io_tipo tipo) {
                 // Para SLEEP y STDOUT, la operación termina cuando la IO envía MSG_IO_FIN.
                 if (proceso != NULL) {
                     desbloquear_proceso(proceso);
-                    log_info(logger, "## (%d) finalizó IO y pasa a READY", proceso->pid);
+                    if (proceso->estado == SUSP_READY)
+                        log_info(logger, "## (%d) finalizó IO y pasa a SUSP. READY", proceso->pid);
+                    else
+                        log_info(logger, "## (%d) finalizó IO y pasa a READY", proceso->pid);
                 }
 
                 break;

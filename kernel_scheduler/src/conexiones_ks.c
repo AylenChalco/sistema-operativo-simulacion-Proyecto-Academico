@@ -712,8 +712,10 @@ void* atender_km(void* arg) {
                 proceso->tamanio_io = 0;
 
                 desbloquear_proceso(proceso);
-
-                log_info(logger, "## (%u) finalizó IO y pasa a READY", pid);
+                if (proceso->estado == SUSP_READY)
+                    log_info(logger, "## (%u) finalizó IO y pasa a SUSP. READY", pid);
+                else
+                    log_info(logger, "## (%u) finalizó IO y pasa a READY", pid);
                 break;
             }
             
@@ -743,6 +745,17 @@ void* atender_km(void* arg) {
                 log_error(logger, "## BSOD - Memoria corrupta detectada");
                 finalizar_todos_los_procesos();
                 exit(EXIT_FAILURE);
+                break;
+            }
+            case MSG_DES_SUSPENDER_PROCESO: {
+                t_buffer* buffer = buffer_recibir(fd_kernel_memory);
+                uint32_t pid       = buffer_read_uint32(buffer);
+                uint32_t resultado = buffer_read_uint32(buffer);
+                buffer_destroy(buffer);
+
+                if (resultado == 1) {
+                    des_suspender_a_ready(pid);   // si km des suspendio, pasa a readuy
+                }
                 break;
             }
             

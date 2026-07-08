@@ -107,5 +107,7 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso);
 void intentar_desalojo_por_prioridad(t_proceso* recien_llegado);
 void cambiar_prioridad(t_proceso* proceso, uint32_t nueva_prioridad);
 void reencolar_proceso_despues_de_syscall(t_proceso* proceso);
+bool mas_prioritario_primero(void* a, void* b);
+void des_suspender_a_ready(uint32_t pid);
 
 #endif
