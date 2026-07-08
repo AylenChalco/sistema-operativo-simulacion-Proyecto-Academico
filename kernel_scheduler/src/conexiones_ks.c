@@ -241,7 +241,7 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: MUTEX_CREATE", pid);
                     mutex_create(proceso, nombre);
-                    reencolar_proceso_despues_de_syscall(proceso);
+                    continuar_en_misma_cpu(proceso);
                 }
 
                 free(nombre);
@@ -268,7 +268,7 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: MUTEX_LOCK", pid);
                     mutex_lock(proceso, nombre);
-                    reencolar_proceso_despues_de_syscall(proceso);
+                    continuar_en_misma_cpu(proceso);
                 }
 
                 free(nombre);
@@ -294,7 +294,7 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 if (proceso != NULL) {
                     log_info(logger, "## (%d) - Solicitó syscall: MUTEX_UNLOCK", pid);
                     mutex_unlock(proceso, nombre);
-                    reencolar_proceso_despues_de_syscall(proceso);
+                    continuar_en_misma_cpu(proceso);
                 }
 
                 free(nombre);

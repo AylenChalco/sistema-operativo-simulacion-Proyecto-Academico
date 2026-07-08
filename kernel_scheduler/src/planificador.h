@@ -109,5 +109,6 @@ void cambiar_prioridad(t_proceso* proceso, uint32_t nueva_prioridad);
 void reencolar_proceso_despues_de_syscall(t_proceso* proceso);
 bool mas_prioritario_primero(void* a, void* b);
 void des_suspender_a_ready(uint32_t pid);
+void continuar_en_misma_cpu(t_proceso* proceso); //cambiar el reencolar.
 
 #endif

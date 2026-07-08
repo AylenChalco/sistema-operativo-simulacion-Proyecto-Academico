@@ -505,6 +505,8 @@ void des_suspender_a_ready(uint32_t pid) {
     pthread_mutex_unlock(&mutex_cond_ready);
 }
 
+
+//ya no sirve
 void reencolar_proceso_despues_de_syscall(t_proceso* proceso) {
     if (proceso == NULL || proceso->estado != EXEC) return;
     int fd_cpu_anterior = proceso->fd_cpu;
@@ -536,6 +538,15 @@ void reencolar_proceso_despues_de_syscall(t_proceso* proceso) {
     pthread_cond_signal(&cond_ready);
     pthread_mutex_unlock(&mutex_cond_ready);
 }
+
+void continuar_en_misma_cpu(t_proceso* proceso) {
+    // Si se bloqueó (mutex_lock con el mutex tomado) no redespachamos.
+    if (proceso->estado != EXEC) return;
+
+    //proceso vuelve a la misma cpu
+    t_msg_tipo op = MSG_SYSCALL_KERNEL;
+    send(proceso->fd_cpu, &op, sizeof(t_msg_tipo), 0);
+    send(proceso->fd_cpu, &proceso->pid, sizeof(uint32_t), 0);
 
 void bloquear_proceso_por_memoria(t_proceso* proceso) {
 
