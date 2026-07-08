@@ -98,7 +98,7 @@ void* atender_conexion(void* arg) {
 
             t_io_tipo tipo;
             recv(fd_cliente, &tipo, sizeof(t_io_tipo), MSG_WAITALL);
-            log_info(logger, "## IO tipo %d Conectada - FD: %d", tipo, fd_cliente);
+            log_info(logger, "## IO %s Conectada - FD: %d", io_tipo_to_string(tipo), fd_cliente);
 
             io_agregar(fd_cliente, tipo);  // o como se llame en tu codigo
             atender_io(fd_cliente, tipo);  // queda escuchando hasta que la IO se desconecte

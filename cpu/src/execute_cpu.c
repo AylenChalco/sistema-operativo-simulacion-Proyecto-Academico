@@ -205,77 +205,172 @@ bool ejecutar_jnz(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
     return true;
 }
 
+static bool leer_desde_sticks(uint32_t pid, uint32_t direccion_fisica, uint32_t tamanio, void* destino) {
 
-bool ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+    if (destino == NULL || tamanio == 0 || tamanio > sizeof(uint32_t)) return false;
 
-    uint32_t dir_logica = leer_registro(contexto, SI);
+    uint32_t bytes_leidos = 0;
 
-    t_registro registro_destino = obtener_registro(contexto, instruccion->reg1);
+    while (bytes_leidos < tamanio) {
+        uint32_t direccion_actual = direccion_fisica + bytes_leidos;
 
-    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro_destino.tamanio, tamanio_maximo_segmento);
+        t_stick_info* stick = obtener_stick_por_direccion(direccion_actual);
 
-    if (dir.segmentation_fault) {
-        return false; // Se informa al ciclo de instrucción que debe finalizar la ráfaga
+        if (stick == NULL) {
+            log_error(logger, "No existe Memory Stick para la direccion fisica %u", direccion_actual);
+            return false;
+        }
+
+        uint32_t direccion_local = direccion_actual - stick->base;
+        uint32_t espacio_disponible = stick->tamanio - direccion_local;
+        uint32_t bytes_pendientes = tamanio - bytes_leidos;
+
+        uint32_t tamanio_fragmento = bytes_pendientes < espacio_disponible ? bytes_pendientes : espacio_disponible;
+
+        t_paquete* paquete = paquete_create(MSG_MOV_IN);
+
+        buffer_add_uint32(paquete->buffer, pid);
+        buffer_add_uint32(paquete->buffer, direccion_local);
+        buffer_add_uint32(paquete->buffer, tamanio_fragmento);
+
+        paquete_enviar(paquete, stick->fd);
+        paquete_destroy(paquete);
+
+        t_paquete* respuesta = paquete_recibir(stick->fd);
+
+        if (respuesta == NULL) {
+            log_error(logger, "Memory Stick desconectada durante MOV_IN");
+            return false;
+        }
+
+        if (respuesta->codigo_operacion != MSG_OK || respuesta->buffer == NULL || respuesta->buffer->size < sizeof(uint32_t)) {
+            log_error(logger, "Fragmento de MOV_IN rechazado por Memory Stick");
+            paquete_destroy(respuesta);
+            return false;
+        }
+
+        uint32_t valor_fragmento = buffer_read_uint32(respuesta->buffer);
+
+        memcpy((char*) destino + bytes_leidos, &valor_fragmento, tamanio_fragmento);
+
+        paquete_destroy(respuesta);
+
+        bytes_leidos += tamanio_fragmento;
     }
 
-    t_paquete* paquete = paquete_create(MSG_MOV_IN);
+    return true;
+}
 
-    buffer_add_uint32(paquete->buffer, contexto->pid);
-    buffer_add_uint32(paquete->buffer, dir.direccion_fisica);
-    buffer_add_uint32(paquete->buffer, registro_destino.tamanio);
+static bool escribir_en_sticks(uint32_t pid, uint32_t direccion_fisica, uint32_t tamanio, const void* origen) {
 
-    paquete_enviar(paquete, conexion_k_memory);
+    if (origen == NULL || tamanio == 0 || tamanio > sizeof(uint32_t)) return false;
 
-    paquete_destroy(paquete);
+    uint32_t bytes_escritos = 0;
 
-    t_paquete* respuesta = paquete_recibir(conexion_k_memory);
+    while (bytes_escritos < tamanio) {
+        uint32_t direccion_actual = direccion_fisica + bytes_escritos;
 
-    uint32_t valor = buffer_read_uint32(respuesta->buffer);
+        t_stick_info* stick = obtener_stick_por_direccion(direccion_actual);
+
+        if (stick == NULL) {
+            log_error(logger, "No existe Memory Stick para la direccion fisica %u", direccion_actual);
+            return false;
+        }
+
+        uint32_t direccion_local = direccion_actual - stick->base;
+        uint32_t espacio_disponible = stick->tamanio - direccion_local;
+        uint32_t bytes_pendientes = tamanio - bytes_escritos;
+
+        // Se escribe solamente la parte que entra en el Memory Stick actual
+        uint32_t tamanio_fragmento = bytes_pendientes < espacio_disponible ? bytes_pendientes : espacio_disponible;
+
+        uint32_t valor_fragmento = 0;
+
+        memcpy(&valor_fragmento, (const char*) origen + bytes_escritos, tamanio_fragmento);
+
+        t_paquete* paquete = paquete_create(MSG_MOV_OUT);
+
+        buffer_add_uint32(paquete->buffer, pid);
+        buffer_add_uint32(paquete->buffer, direccion_local);
+        buffer_add_uint32(paquete->buffer, tamanio_fragmento);
+        buffer_add_uint32(paquete->buffer, valor_fragmento);
+
+        paquete_enviar(paquete, stick->fd);
+        paquete_destroy(paquete);
+
+        t_paquete* respuesta = paquete_recibir(stick->fd);
+
+        if (respuesta == NULL) {
+            log_error(logger, "Memory Stick desconectada durante MOV_OUT");
+            return false;
+        }
+
+        if (respuesta->codigo_operacion != MSG_OK) {
+            log_error(logger, "Fragmento de MOV_OUT rechazado por Memory Stick");
+
+            paquete_destroy(respuesta);
+            return false;
+        }
+
+        paquete_destroy(respuesta);
+
+        bytes_escritos += tamanio_fragmento;
+    }
+
+    return true;
+}
+
+
+bool ejecutar_mov_in(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
+    uint32_t dir_logica = leer_registro(contexto, SI);
+
+    t_registro registro_destino =obtener_registro(contexto, instruccion->reg1);
+
+    if (registro_destino.registro == NULL) {
+        log_error(logger, "Registro destino invalido en MOV_IN");
+        return false;
+    }
+
+    t_direccion_fisica dir = traducir_direccion(contexto, dir_logica, registro_destino.tamanio, tamanio_maximo_segmento);
+
+   
+    if (dir.segmentation_fault) return false; //Primero se comprueba el limite del segmento
+
+    uint32_t valor = 0;
+
+    bool lectura_correcta = leer_desde_sticks(contexto->pid, dir.direccion_fisica, registro_destino.tamanio, &valor);
+
+    if (!lectura_correcta) return false;
 
     escribir_registro(contexto, instruccion->reg1, valor);
 
-    paquete_destroy(respuesta);
-
-    log_info(logger,"PID: %u - Acción: LEER - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
+    log_info(logger, "PID: %u - Acción: LEER - Dirección Física: %u - Valor: %u", contexto->pid, dir.direccion_fisica, valor);
 
     return true;
 }
 
 
 bool ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
-
     uint32_t dir_logica = leer_registro(contexto, DI);
 
     t_registro registro = obtener_registro(contexto, instruccion->reg1);
 
-    t_direccion_fisica dir = traducir_direccion(contexto,dir_logica,registro.tamanio, tamanio_maximo_segmento);
-
-    if (dir.segmentation_fault) {
-        return false; //Se informa al ciclo de instrucción que debe finalizar la ráfaga
+    if (registro.registro == NULL) {
+        log_error(logger, "Registro origen invalido en MOV_OUT");
+        return false;
     }
+
+    t_direccion_fisica dir = traducir_direccion(contexto, dir_logica, registro.tamanio, tamanio_maximo_segmento);
+
+    if (dir.segmentation_fault) return false;
 
     uint32_t valor = leer_registro(contexto, instruccion->reg1);
 
-    t_paquete* paquete = paquete_create(MSG_MOV_OUT);
+    bool escritura_correcta = escribir_en_sticks(contexto->pid, dir.direccion_fisica, registro.tamanio, &valor);
 
-    buffer_add_uint32(paquete->buffer, contexto->pid);
-    buffer_add_uint32(paquete->buffer, dir.direccion_fisica);
-    buffer_add_uint32(paquete->buffer, registro.tamanio);
-    buffer_add_uint32(paquete->buffer, valor);
+    if (!escritura_correcta) return false;
 
-    paquete_enviar(paquete, conexion_k_memory);
-
-    paquete_destroy(paquete);
-
-    t_paquete* respuesta = paquete_recibir(conexion_k_memory);
-
-    if(respuesta->codigo_operacion != MSG_OK) {
-        log_error(logger, "Error en MOV_OUT");
-    }
-
-    paquete_destroy(respuesta);
-
-    log_info(logger,"PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Valor: %u",contexto->pid,dir.direccion_fisica,valor);
+    log_info(logger, "PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Valor: %u", contexto->pid, dir.direccion_fisica, valor);
 
     return true;
 }
@@ -284,9 +379,7 @@ bool ejecutar_mov_out(t_instruccion* instruccion, t_contexto_ejecucion* contexto
 bool ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* contexto) {
 
     uint32_t tamanio = leer_registro(contexto, instruccion->reg1);
-
     uint32_t origen_logico = leer_registro(contexto, SI);
-
     uint32_t destino_logico = leer_registro(contexto, DI);
 
     t_direccion_fisica origen = traducir_direccion(contexto,origen_logico,tamanio, tamanio_maximo_segmento);
@@ -310,8 +403,15 @@ bool ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
 
     t_paquete* respuesta = paquete_recibir(conexion_k_memory);
 
+    if (respuesta == NULL) {
+        log_error(logger, "Kernel Memory se desconecto durante COPY_MEM");
+        return false;
+    }
+
     if(respuesta->codigo_operacion != MSG_OK) {
         log_error(logger, "Error en COPY_MEM");
+        paquete_destroy(respuesta);
+        return false;
     }
 
     paquete_destroy(respuesta);

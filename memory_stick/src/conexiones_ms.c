@@ -93,7 +93,9 @@ void* escuchar_kernel(void* arg) {
                         responder_a_kernel(fd_kernel, MSG_RECHAZADO);
                         break;
                     }
+                    pthread_mutex_lock(&mutex_memoria);
                     memcpy(contenido, (char*) memoria + direccion, tamanio); // La dirección recibida es local a este stick, por eso se usa como offset
+                    pthread_mutex_unlock(&mutex_memoria);
                 }
 
                 int delay = config_get_int_value(config, "MEMORY_DELAY");
@@ -145,7 +147,9 @@ void* escuchar_kernel(void* arg) {
 
                 if (tamanio > 0) {
                     void* origen = (char*) paquete->buffer->stream + paquete->buffer->offset;
+                    pthread_mutex_lock(&mutex_memoria);
                     memcpy((char*) memoria + direccion, origen, tamanio);
+                    pthread_mutex_unlock(&mutex_memoria);
                 }
 
                 int delay = config_get_int_value(config, "MEMORY_DELAY");
@@ -254,7 +258,7 @@ void* atender_cpu(void* arg){
         case MSG_HANDSHAKE_CPU:
              
             //LOG OBLIGATORIO
-            log_info(logger, "## CPU %d conectada - FD: %d", id_cpu, fd_cliente);
+            log_info(logger, "## CPU %u Conectada", id_cpu);
             break;
 
         default:
@@ -301,7 +305,10 @@ void* atender_cpu(void* arg){
                 int delay = config_get_int_value(config,"MEMORY_DELAY"); //delay del config
                 usleep(delay * 1000);
 
-                memcpy((char*)memoria + direccion,&valor,tamanio);
+                pthread_mutex_lock(&mutex_memoria);
+                memcpy((char*) memoria + direccion, &valor, tamanio);
+                pthread_mutex_unlock(&mutex_memoria);
+                
                 log_info(logger,"## Escritura de %u bytes",tamanio);
 
                 paquete_destroy(paquete);
@@ -339,7 +346,9 @@ void* atender_cpu(void* arg){
                 int delay = config_get_int_value(config,"MEMORY_DELAY"); //delay del config
                 usleep(delay * 1000);
 
-                memcpy(&valor,(char*)memoria + direccion,tamanio);
+                pthread_mutex_lock(&mutex_memoria);
+                memcpy(&valor, (char*) memoria + direccion, tamanio);
+                pthread_mutex_unlock(&mutex_memoria);
                 log_info(logger,"## Lectura de %u bytes",tamanio);
 
                 paquete_destroy(paquete);
@@ -377,7 +386,10 @@ void* atender_cpu(void* arg){
                 int delay = config_get_int_value(config,"MEMORY_DELAY"); //delay del config
                 usleep(delay * 1000);
 
-                memmove((char*)memoria + destino,(char*)memoria + origen,tamanio);
+                pthread_mutex_lock(&mutex_memoria);
+                memmove((char*)memoria + destino,(char*)memoria + origen, tamanio);
+                pthread_mutex_unlock(&mutex_memoria);
+
                 log_info(logger, "## Lectura y Escritura de %u bytes", tamanio);
 
                 paquete_destroy(paquete);

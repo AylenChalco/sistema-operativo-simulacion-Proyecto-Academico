@@ -13,6 +13,7 @@ t_direccion_fisica traducir_direccion(t_contexto_ejecucion* contexto,uint32_t di
     t_segmento* segmento = obtener_segmento(contexto, numero_segmento);
     
     if(segmento == NULL){
+        log_error(logger,"No existe segmento %u para PID %u", numero_segmento, contexto->pid);
         resultado.segmentation_fault = true;
         return resultado;
     }
@@ -38,12 +39,27 @@ void enviar_seg_fault(t_contexto_ejecucion* contexto) { //Lo cambio para que no 
 t_segmento* obtener_segmento(t_contexto_ejecucion* contexto,uint32_t id_segmento){
     for(int i = 0; i < list_size(contexto->tabla_segmentos); i++) {
 
-        t_segmento* segmento =
-            list_get(contexto->tabla_segmentos, i);
+        t_segmento* segmento = list_get(contexto->tabla_segmentos, i);
 
         if(segmento->id == id_segmento) {
             return segmento;
         }
     }
+    return NULL;
+}
+
+t_stick_info* obtener_stick_por_direccion(uint32_t direccion_fisica)
+{
+    for(int i = 0; i < list_size(lista_sticks); i++)
+    {
+        t_stick_info* stick = list_get(lista_sticks, i);
+
+        if(direccion_fisica >= stick->base &&
+           direccion_fisica < stick->base + stick->tamanio)
+        {
+            return stick;
+        }
+    }
+
     return NULL;
 }

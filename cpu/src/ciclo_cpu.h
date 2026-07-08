@@ -5,9 +5,10 @@
 #include "fetch_cpu.h"
 #include "decode_cpu.h"
 #include "execute_cpu.h"
+#include "conexiones_cpu.h"
 
 /* ciclo cpu */
-void ejecutar_ciclo_cpu();
+void ejecutar_ciclo_cpu(char* ip_stick, uint32_t id_cpu);
 void ejecutar_proceso(t_contexto_ejecucion* contexto);
 
 /* Contexto de ejecución */

@@ -66,32 +66,6 @@ static int obtener_fd_io(t_io_tipo tipo_buscado) {
     return fd_encontrado;
 }
 
-static int esperar_fin_io(int fd_io, uint32_t pid_esperado) {
-    t_msg_tipo mensaje;
-    uint32_t pid_recibido;
-
-    if (recibir_todo(fd_io, &mensaje, sizeof(t_msg_tipo)) < 0) {
-        log_error(logger, "No se pudo recibir el mensaje de fin de IO");
-        return -1;
-    }
-
-    if (mensaje != MSG_IO_FIN) {
-        log_error(logger, "Mensaje inesperado desde IO. Esperaba MSG_IO_FIN y recibi %u", mensaje);
-        return -1;
-    }
-
-    if (recibir_uint32(fd_io, &pid_recibido) < 0) {
-        log_error(logger, "No se pudo recibir el PID de fin de IO");
-        return -1;
-    }
-
-    if (pid_recibido != pid_esperado) {
-        log_warning(logger, "Fin de IO recibido para PID %u, pero se esperaba PID %u",
-                    pid_recibido, pid_esperado);
-    }
-
-    return 0;
-}
 
 int enviar_sleep_a_io(uint32_t pid, uint32_t tiempo_ms) {
     int fd_io = obtener_fd_io(IO_SLEEP);

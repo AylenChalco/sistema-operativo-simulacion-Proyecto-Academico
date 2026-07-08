@@ -125,7 +125,7 @@ bool solicitar_contexto_a_memory(uint32_t pid, t_contexto_ejecucion* contexto) {
     return true;
 }
 
-void ejecutar_ciclo_cpu() {
+void ejecutar_ciclo_cpu(char* ip_stick, uint32_t id_cpu) {
 
     log_info(logger, "## Inicio ciclo de ejecucion");
 
@@ -157,38 +157,11 @@ void ejecutar_ciclo_cpu() {
                     return;
                 }
 
-                //Avisa a Scheduler que recibio PID correctamente
-                //t_msg_tipo mensaje_enviar = MSG_OK;
-                //send(conexion_k_scheduler,&mensaje_enviar,sizeof(mensaje_enviar),0);
-
-                //##Recibir el resto del contexto de ejecucion //falta, para el check-3
-/*
-                //recv(conexion_k_scheduler, &(contexto.registros), sizeof(t_registros_cpu), MSG_WAITALL);
-
-                int cantidad_segmentos;
-
-                //recv(conexion_k_scheduler, &cantidad_segmentos, sizeof(int), MSG_WAITALL);
-
-                contexto.tabla_segmentos = list_create();
-
-                for(int i = 0; i < cantidad_segmentos; i++) {
-
-                    t_segmento* segmento = malloc(sizeof(t_segmento));
-                    if(segmento == NULL) {
-                        log_error(logger, "Error reservando memoria");
-                        break;
-                    }
-                    ssize_t bytes = recv(conexion_k_scheduler, segmento, sizeof(t_segmento), MSG_WAITALL);
-
-                    if(bytes <= 0) {
-                        free(segmento);
-                        log_error(logger,"Error recibiendo segmento");
-                        break;
-                    }
-
-                    list_add(contexto.tabla_segmentos, segmento);
-                }*/
-
+                //antes de ejecutar el proceso se incorporan los Memory Sticks conectados 
+                if (!actualizar_lista_sticks(conexion_k_memory, ip_stick, id_cpu)) {
+                    log_error(logger, "No se pudo actualizar la lista de Memory Sticks");
+                    return;
+                }
                 
                 if (!solicitar_contexto_a_memory(pid_recibido, &contexto)) {
                 log_error(logger, "## PID: %u - No se pudo comenzar la ejecución porque no se obtuvo su contexto", pid_recibido);
@@ -207,8 +180,7 @@ void ejecutar_ciclo_cpu() {
 
             default:
 
-                log_warning(logger,
-                            "Mensaje de Scheduler desconocido. No llego ningun PID del proximo proceso");
+                log_warning(logger, "Mensaje de Scheduler desconocido. No llego ningun PID del proximo proceso");
 
                 break;
         }
@@ -240,7 +212,8 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         //DECODE
         t_instruccion instruccion_decodeada = decode(instruccion);
 
-        //EXECUTE
+        //EXECUTE 
+        /*
         log_info(logger,
             "## PID: %d - Ejecutando: %s %s %s - %d %d",
             contexto->pid, 
@@ -248,7 +221,7 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
             registro_to_string(instruccion_decodeada.reg1),
             registro_to_string(instruccion_decodeada.reg2),
             instruccion_decodeada.valor1,
-            instruccion_decodeada.valor2);
+            instruccion_decodeada.valor2);*/
 
         bool llamada_sistema = es_syscall(instruccion_decodeada.opcode);
 

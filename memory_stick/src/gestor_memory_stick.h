@@ -26,5 +26,6 @@ extern t_config* config;
 extern char* config_path;
 extern void* memoria;
 extern int tamanio_memoria;
+extern pthread_mutex_t mutex_memoria;
 
 #endif

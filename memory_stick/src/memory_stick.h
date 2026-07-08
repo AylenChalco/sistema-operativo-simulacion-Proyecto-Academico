@@ -15,6 +15,7 @@ t_config* config;
 char* config_path;
 void* memoria;
 int tamanio_memoria;
+pthread_mutex_t mutex_memoria = PTHREAD_MUTEX_INITIALIZER;
 
 //funciones
 void inicializar_memoria();

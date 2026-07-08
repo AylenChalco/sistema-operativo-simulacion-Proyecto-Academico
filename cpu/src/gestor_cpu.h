@@ -36,6 +36,8 @@ extern uint32_t tamanio_maximo_segmento;
 typedef struct {
     uint32_t fd;
     char* puerto;
+    uint32_t base;
+    uint32_t tamanio;
 } t_stick_info;
 
 #endif

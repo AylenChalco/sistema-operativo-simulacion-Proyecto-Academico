@@ -22,7 +22,6 @@ int main(int argc, char* argv[]) {
     char* puerto_kernel_memory;
     char* log_level;
     char* ip_stick;
-    char* puerto_stick;
 
     conexion_k_scheduler =-1;
     conexion_k_memory    =-1;
@@ -51,7 +50,6 @@ int main(int argc, char* argv[]) {
     ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
     puerto_kernel_memory= config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
     ip_stick = config_get_string_value(config, "IP_STICK");
-    puerto_stick= config_get_string_value(config, "PUERTO_STICK");
 
     log_level = config_get_string_value(config, "LOG_LEVEL");
     
@@ -92,7 +90,7 @@ int main(int argc, char* argv[]) {
         terminar_programa();
     }
 
-    bool conexion_sticks_ok = conectar_a_sticks(lista_sticks, ip_stick, id_cpu);
+    bool conexion_sticks_ok = conectar_todas_las_sticks(lista_sticks, ip_stick, id_cpu);
         if (!conexion_sticks_ok) {
             terminar_programa();
         }
@@ -103,7 +101,7 @@ int main(int argc, char* argv[]) {
 
     /* ---------------- ESPERA ---------------- */
     // Para testing continuo:
-    ejecutar_ciclo_cpu();
+    ejecutar_ciclo_cpu(ip_stick, (uint32_t) id_cpu);
     // Para salir Ctrl+C
     
     /* ---------------- LIBERAR MEMORIA ---------------- */
