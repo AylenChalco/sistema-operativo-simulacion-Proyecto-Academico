@@ -547,6 +547,7 @@ void continuar_en_misma_cpu(t_proceso* proceso) {
     t_msg_tipo op = MSG_SYSCALL_KERNEL;
     send(proceso->fd_cpu, &op, sizeof(t_msg_tipo), 0);
     send(proceso->fd_cpu, &proceso->pid, sizeof(uint32_t), 0);
+}
 
 void bloquear_proceso_por_memoria(t_proceso* proceso) {
 
