@@ -334,30 +334,76 @@ void* hilo_corto_plazo(void* arg) {
     }
     return NULL;
 }
+
+bool mas_prioritario_primero(void* a, void* b) {
+    t_proceso* p1 = (t_proceso*) a;
+    t_proceso* p2 = (t_proceso*) b;
+    return p1->prioridad <= p2->prioridad;
+}
+
+
 void* hilo_mediano_plazo(void* arg) {
     while (1) {
-        // esperar señal de KM de que hay memoria disponible
+        // esperar a que KM avise que hay memoria disponible
         pthread_mutex_lock(&mutex_cond_memoria);
         pthread_cond_wait(&cond_memoria, &mutex_cond_memoria);
         pthread_mutex_unlock(&mutex_cond_memoria);
 
-        // recorrer susp_ready por prioridad y des suspender (cuando esté KM)
+        pthread_mutex_lock(&mutex_susp_ready);
+
+        // ordenar la lista de suspendidos por prioridad
+        list_sort(lista_susp_ready, mas_prioritario_primero);
+
+        // recorrer ya ordenada y pedir des suspension de cada uno
+        for (int i = 0; i < list_size(lista_susp_ready); i++) {
+            t_proceso* p = list_get(lista_susp_ready, i);
+
+            t_msg_tipo op = MSG_DES_SUSPENDER_PROCESO;
+            send(fd_kernel_memory, &op, sizeof(t_msg_tipo), 0);
+            send(fd_kernel_memory, &p->pid, sizeof(uint32_t), 0);
+        }
+
+        pthread_mutex_unlock(&mutex_susp_ready);
     }
-    return NULL;
 }
 
 void* hilo_timer_suspension(void* arg) {
-    t_proceso* proceso = (t_proceso*) arg;
-    
+    uint32_t pid = *(uint32_t*) arg;
+    free(arg);
+
     usleep(suspension_timeout * 1000);
-    
+
+    bool suspendido = false;
+
     pthread_mutex_lock(&mutex_block);
-    if (proceso->estado == BLOCK) {
-        proceso_transicion(proceso, SUSP_BLOCK);
-        // TODO: avisar a KM que mueva segmentos a SWAP
+
+    // Buscar el proceso por pid. Si ya no está en BLOCK, se desbloqueó o terminó, no hacemos nada.
+    t_proceso* proceso = NULL;
+    for (int i = 0; i < list_size(lista_block); i++) {
+        t_proceso* p = list_get(lista_block, i);
+        if (p->pid == pid) { proceso = p; break; }
     }
+
+    if (proceso != NULL && proceso->estado == BLOCK) {
+        list_remove_element(lista_block, proceso);       // sale de BLOCK
+        proceso_transicion(proceso, SUSP_BLOCK);         // de BLOCK a SUSP BLOCK
+
+        pthread_mutex_lock(&mutex_susp_block);
+        list_add(lista_susp_block, proceso);             // entra a SUSP BLOCK
+        pthread_mutex_unlock(&mutex_susp_block);
+
+        suspendido = true;
+    }
+
     pthread_mutex_unlock(&mutex_block);
-    
+
+    // Avisar a KM que mueva los segmentos del proceso a SWAP (fuera del lock)
+    if (suspendido) {
+        t_msg_tipo op = MSG_SUSPENDER_PROCESO;
+        send(fd_kernel_memory, &op, sizeof(t_msg_tipo), 0);
+        send(fd_kernel_memory, &pid, sizeof(uint32_t), 0);
+    }
+
     return NULL;
 }
 
@@ -381,12 +427,29 @@ void bloquear_proceso(t_proceso* proceso) {
     }
 
     // Lanzar timer de suspensión (lo que ya teníamos)
+    uint32_t* pid_ptr = malloc(sizeof(uint32_t));
+    *pid_ptr = proceso->pid;
     pthread_t hilo;
-    pthread_create(&hilo, NULL, hilo_timer_suspension, proceso);
+    pthread_create(&hilo, NULL, hilo_timer_suspension, pid_ptr);
     pthread_detach(hilo);
 }
 
 void desbloquear_proceso(t_proceso* proceso) {
+
+    // Si estaba suspendido, SUSP BLOCK a SUSP.READY
+    if (proceso->estado == SUSP_BLOCK) {
+        pthread_mutex_lock(&mutex_susp_block);
+        list_remove_element(lista_susp_block, proceso);
+        pthread_mutex_unlock(&mutex_susp_block);
+
+        proceso_transicion(proceso, SUSP_READY);
+
+        pthread_mutex_lock(&mutex_susp_ready);
+        list_add(lista_susp_ready, proceso);
+        pthread_mutex_unlock(&mutex_susp_ready);
+
+        return;   // queda en SUSP READY hasta que el mediano plazo lo des suspenda
+    }
 
     pthread_mutex_lock(&mutex_block);
     list_remove_element(lista_block, proceso);
@@ -412,6 +475,38 @@ void desbloquear_proceso(t_proceso* proceso) {
     pthread_mutex_unlock(&mutex_cond_ready);
 }
 
+void des_suspender_a_ready(uint32_t pid) {
+    // Buscar el proceso en SUSP READY por pid
+    t_proceso* proceso = NULL;
+    pthread_mutex_lock(&mutex_susp_ready);
+    for (int i = 0; i < list_size(lista_susp_ready); i++) {
+        t_proceso* p = list_get(lista_susp_ready, i);
+        if (p->pid == pid) { proceso = p; break; }
+    }
+    if (proceso != NULL) list_remove_element(lista_susp_ready, proceso);
+    pthread_mutex_unlock(&mutex_susp_ready);
+
+    if (proceso == NULL) return;   // por las dudas
+
+    proceso_transicion(proceso, READY); 
+
+    pthread_mutex_lock(&mutex_ready);
+    if (algoritmo_activo == CMN) {
+        t_queue* cola = list_get(colas_multinivel, proceso->prioridad);
+        queue_push(cola, proceso);
+    } else {
+        queue_push(cola_ready, proceso);
+    }
+    pthread_mutex_unlock(&mutex_ready);
+
+    // despierto al corto plazo 
+    pthread_mutex_lock(&mutex_cond_ready);
+    pthread_cond_signal(&cond_ready);
+    pthread_mutex_unlock(&mutex_cond_ready);
+}
+
+
+//ya no sirve
 void reencolar_proceso_despues_de_syscall(t_proceso* proceso) {
     if (proceso == NULL || proceso->estado != EXEC) return;
     int fd_cpu_anterior = proceso->fd_cpu;
@@ -442,6 +537,16 @@ void reencolar_proceso_despues_de_syscall(t_proceso* proceso) {
     pthread_mutex_lock(&mutex_cond_ready);
     pthread_cond_signal(&cond_ready);
     pthread_mutex_unlock(&mutex_cond_ready);
+}
+
+void continuar_en_misma_cpu(t_proceso* proceso) {
+    // Si se bloqueó (mutex_lock con el mutex tomado) no redespachamos.
+    if (proceso->estado != EXEC) return;
+
+    //proceso vuelve a la misma cpu
+    t_msg_tipo op = MSG_SYSCALL_KERNEL;
+    send(proceso->fd_cpu, &op, sizeof(t_msg_tipo), 0);
+    send(proceso->fd_cpu, &proceso->pid, sizeof(uint32_t), 0);
 }
 
 void bloquear_proceso_por_memoria(t_proceso* proceso) {
