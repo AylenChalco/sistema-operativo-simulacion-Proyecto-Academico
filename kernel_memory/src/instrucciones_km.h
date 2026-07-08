@@ -9,6 +9,7 @@ typedef struct {
     t_list*  instrucciones;  // lista de char*
     t_registros_cpu registros;
     t_list* tabla_segmentos;
+    t_list* segmentos_en_swap;
 } t_proceso_km;
 
 typedef struct {
@@ -61,4 +62,20 @@ bool km_leer_fisica(uint32_t direccion_fisica, uint32_t tamanio, void* destino);
 bool km_escribir_fisica(uint32_t direccion_fisica, uint32_t tamanio, const void* contenido);
 bool km_mover_rango_fisico(uint32_t direccion_origen, uint32_t direccion_destino, uint32_t tamanio);
 
+// FD del SWAP (guardado cuando se conecta)
+extern int fd_swap;
+extern uint32_t swap_block_size;
+extern uint32_t swap_file_size;
+extern pthread_mutex_t mutex_swap;
+
+// Estructura para trackear en qué bloques de SWAP está cada segmento suspendido
+typedef struct {
+    uint32_t id_segmento;
+    uint32_t bloque_swap;   // número de bloque donde está guardado
+    uint32_t tamanio;
+} t_segmento_swap;
+
+// Prototipos nuevos
+bool km_suspender_proceso(uint32_t pid);
+bool km_des_suspender_proceso(uint32_t pid);
 #endif

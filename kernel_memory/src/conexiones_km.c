@@ -208,7 +208,7 @@ void* atender_clientes_km(void* arg) {
                             }
 
                             break;
-                        }
+                            }
 
                         case KM_SEGMENTO_SIN_ESPACIO:
                             log_warning(logger, "## PID: %u - No hay espacio suficiente para crear el segmento %u", pid, id_segmento);
@@ -224,7 +224,6 @@ void* atender_clientes_km(void* arg) {
                             ok = false;
                             break;
                     }
-
                     buffer_destroy(buffer);
 
                     t_paquete* respuesta = paquete_create(MSG_MEM_ALLOC);
@@ -237,7 +236,7 @@ void* atender_clientes_km(void* arg) {
                     pthread_mutex_unlock(&mutex_envio_scheduler);
 
                     paquete_destroy(respuesta);
-                    
+
                 } else if (tipo == MSG_MEM_FREE) {
                     t_buffer* buffer = buffer_recibir(fd_cliente);
 
@@ -349,7 +348,42 @@ void* atender_clientes_km(void* arg) {
                     pthread_mutex_unlock(&mutex_envio_scheduler);
 
                     paquete_destroy(respuesta);
-                }
+                } else if (tipo == MSG_SUSPENDER_PROCESO) {
+                    uint32_t pid;
+                    recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+                    bool ok = km_suspender_proceso(pid);
+
+                    // Notificar al KS que terminó la suspensión
+                    t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
+                    pthread_mutex_lock(&mutex_envio_scheduler);
+                    send(fd_cliente, &respuesta, sizeof(t_msg_tipo), 0);
+                    pthread_mutex_unlock(&mutex_envio_scheduler);
+
+                    if (ok) {
+                        // Avisar que hay más memoria disponible para des-suspender otros
+                        notificar_scheduler(MSG_MEMORIA_DISPONIBLE);
+                    }
+
+                } else if (tipo == MSG_DES_SUSPENDER_PROCESO) {
+                    uint32_t pid;
+                    if (recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL) != sizeof(uint32_t)) {
+                        log_error(logger, "Error al recibir PID para des-suspender");
+                        continue;
+                    }
+
+                    bool ok = km_des_suspender_proceso(pid);
+
+                    t_paquete* respuesta = paquete_create(MSG_DES_SUSPENDER_PROCESO);
+                    
+                    buffer_add_uint32(respuesta->buffer, pid);
+                    buffer_add_uint32(respuesta->buffer, ok ? 1 : 0);
+                    
+                    pthread_mutex_lock(&mutex_envio_scheduler);
+                    paquete_enviar(respuesta, fd_cliente);
+                    pthread_mutex_unlock(&mutex_envio_scheduler);
+
+                    paquete_destroy(respuesta);
             }
             pthread_mutex_lock(&mutex_envio_scheduler);
 
@@ -700,6 +734,17 @@ void* atender_clientes_km(void* arg) {
 
             log_info(logger, "## SWAP Conectado - Bloque: %u bytes - Total: %u bytes",
                     swap_block_size, swap_file_size);
+            
+            // Guardar el fd y registrar el SWAP para poder usarlo después
+            km_registrar_swap(fd_cliente, swap_block_size, swap_file_size);
+
+            // Mantener la conexión abierta — el hilo queda vivo
+            // (el SWAP no manda mensajes proactivos, solo responde pedidos del KM)
+            char dummy;
+            while (recv(fd_cliente, &dummy, 1, MSG_PEEK | MSG_DONTWAIT) != 0) {
+                usleep(500000);
+            }
+            log_warning(logger, "## SWAP desconectado");
             break;
         }
 

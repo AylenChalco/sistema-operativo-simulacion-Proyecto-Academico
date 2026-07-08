@@ -58,23 +58,63 @@ int iniciar_swap(char* config_path) {
 
 
 void esperar_peticiones_swap(void) {
-    t_msg_tipo tipo_mensaje;
+    t_paquete* paquete;
 
-    while (1) { //Se mantiene escuchando 
-        ssize_t bytes_recibidos = recv(fd_kernel_memory, &tipo_mensaje, sizeof(t_msg_tipo), MSG_WAITALL);
+    while ((paquete = paquete_recibir(fd_kernel_memory)) != NULL) {
+        
+        switch (paquete->codigo_operacion) {
 
-        if (bytes_recibidos == 0) {
-            log_warning(logger, "Kernel Memory cerro la conexion");
-            break;
+            case MSG_MS_ESCRIBIR_DATOS: {
+                // Recibir nro de bloque y contenido
+                uint32_t nro_bloque = buffer_read_uint32(paquete->buffer);
+                
+                void* contenido = malloc(block_size);
+                buffer_read(paquete->buffer, contenido, block_size);
+                paquete_destroy(paquete);
+
+                // Calcular offset en el archivo
+                off_t offset = (off_t)nro_bloque * block_size;
+                pwrite(fd_swap_file, contenido, block_size, offset);
+                free(contenido);
+
+                log_info(logger, "## Escritura del bloque: %u", nro_bloque);
+
+                // Confirmar al KM
+                t_paquete* resp = paquete_create(MSG_OK);
+                paquete_enviar(resp, fd_kernel_memory);
+                paquete_destroy(resp);
+                break;
+            }
+
+            case MSG_MS_LEER_DATOS: {
+                // Recibir nro de bloque
+                uint32_t nro_bloque = buffer_read_uint32(paquete->buffer);
+                paquete_destroy(paquete);
+
+                // Leer del archivo
+                void* contenido = malloc(block_size);
+                pread(fd_swap_file, contenido, block_size, (off_t)nro_bloque * block_size);
+
+                log_info(logger, "## Lectura del bloque: %u", nro_bloque);
+
+                // Mandar contenido al KM
+                t_paquete* resp = paquete_create(MSG_OK);
+                buffer_add(resp->buffer, contenido, block_size);
+                paquete_enviar(resp, fd_kernel_memory);
+                paquete_destroy(resp);
+                free(contenido);
+                break;
+            }
+
+            default:
+                log_warning(logger, "Mensaje desconocido: %u", paquete->codigo_operacion);
+                paquete_destroy(paquete);
+                break;
         }
-
-        if (bytes_recibidos < 0) {
-            log_error(logger, "Error recibiendo mensajes de Kernel Memory");
-            break;
-        }
-
-        log_info(logger, "Mensaje recibido desde Kernel Memory. Tipo: %u", tipo_mensaje);
     }
+
+    log_warning(logger, "Kernel Memory cerro la conexion");
+
 }
 
 

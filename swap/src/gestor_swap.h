@@ -11,6 +11,7 @@
 #include <sys/socket.h>
 #include <utils/protocolo.h>
 #include <utils/sockets.h>
+#include <utils/serializacion.h>
 #include <commons/config.h>
 #include <commons/log.h>
 
