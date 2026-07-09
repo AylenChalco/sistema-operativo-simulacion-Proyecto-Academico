@@ -62,6 +62,8 @@ bool km_leer_fisica(uint32_t direccion_fisica, uint32_t tamanio, void* destino);
 bool km_escribir_fisica(uint32_t direccion_fisica, uint32_t tamanio, const void* contenido);
 bool km_mover_rango_fisico(uint32_t direccion_origen, uint32_t direccion_destino, uint32_t tamanio);
 
+void km_registrar_swap(int fd, uint32_t block_sz, uint32_t file_sz);
+
 // FD del SWAP (guardado cuando se conecta)
 extern int fd_swap;
 extern uint32_t swap_block_size;

@@ -384,6 +384,7 @@ void* atender_clientes_km(void* arg) {
                     pthread_mutex_unlock(&mutex_envio_scheduler);
 
                     paquete_destroy(respuesta);
+                    }
             }
             pthread_mutex_lock(&mutex_envio_scheduler);
 
@@ -394,7 +395,7 @@ void* atender_clientes_km(void* arg) {
 
             close(fd_cliente);
             break;
-        }    
+        }  
         
         case MSG_HANDSHAKE_CPU:{
             // LOG OBLIGATORIO
