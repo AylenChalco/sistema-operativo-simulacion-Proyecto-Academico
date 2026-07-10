@@ -4,7 +4,7 @@ char* fetch(t_contexto_ejecucion* contexto) {
 
     t_msg_tipo tipo = MSG_FETCH_INSTRUCCION;
 
-    log_info(logger, "Solicito la siguiente instruccion..");
+    //log_info(logger, "Solicito la siguiente instruccion..");
 
     //pide instruccion a K memory del pid .... en el pc ...
     t_paquete* paquete = paquete_create(tipo);
@@ -28,7 +28,7 @@ char* fetch(t_contexto_ejecucion* contexto) {
         return NULL;
     }
 
-    log_info(logger, "Tamaño:  %d", tamanio_instruccion);
+    //log_info(logger, "Tamaño:  %d", tamanio_instruccion);
 
     if(tamanio_instruccion==0){
       log_error(logger, "## No se encontro instruccion %d en Memory", contexto->registros.REG_PC);
@@ -52,7 +52,7 @@ char* fetch(t_contexto_ejecucion* contexto) {
 
     instruccion[tamanio_instruccion] = '\0';
 
-    log_info(logger,"## PID: %d - FETCH - PC: %d",contexto->pid,contexto->registros.REG_PC);
+    //log_info(logger,"## PID: %d - FETCH - PC: %d",contexto->pid,contexto->registros.REG_PC);
 
     return instruccion;
 }

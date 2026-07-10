@@ -60,7 +60,7 @@ bool execute(t_instruccion* instruccion, t_contexto_ejecucion* contexto, bool* h
             return ejecutar_syscall(instruccion, contexto);
 
         default:
-            log_warning(logger,"Instruccion desconocida");
+            log_warning(logger,"## PID: %u - Instruccion desconocida", contexto->pid);
             return true;
     }
 }
@@ -217,7 +217,7 @@ static bool leer_desde_sticks(uint32_t pid, uint32_t direccion_fisica, uint32_t 
         t_stick_info* stick = obtener_stick_por_direccion(direccion_actual);
 
         if (stick == NULL) {
-            log_error(logger, "No existe Memory Stick para la direccion fisica %u", direccion_actual);
+            log_error(logger, "## PID: %u - No existe Memory Stick para la direccion fisica %u", pid, direccion_actual);
             return false;
         }
 
@@ -239,12 +239,12 @@ static bool leer_desde_sticks(uint32_t pid, uint32_t direccion_fisica, uint32_t 
         t_paquete* respuesta = paquete_recibir(stick->fd);
 
         if (respuesta == NULL) {
-            log_error(logger, "Memory Stick desconectada durante MOV_IN");
+            log_error(logger, "[STICK] PID: %u - Memory Stick desconectada durante MOV_IN", pid);
             return false;
         }
 
         if (respuesta->codigo_operacion != MSG_OK || respuesta->buffer == NULL || respuesta->buffer->size < sizeof(uint32_t)) {
-            log_error(logger, "Fragmento de MOV_IN rechazado por Memory Stick");
+            log_warning(logger, "[STICK] PID: %u - Fragmento de MOV_IN rechazado - Dir: %u", pid, direccion_actual);
             paquete_destroy(respuesta);
             return false;
         }
@@ -301,12 +301,12 @@ static bool escribir_en_sticks(uint32_t pid, uint32_t direccion_fisica, uint32_t
         t_paquete* respuesta = paquete_recibir(stick->fd);
 
         if (respuesta == NULL) {
-            log_error(logger, "Memory Stick desconectada durante MOV_OUT");
+            log_error(logger, "[STICK] PID: %u - Memory Stick desconectada durante MOV_OUT", pid);
             return false;
         }
 
         if (respuesta->codigo_operacion != MSG_OK) {
-            log_error(logger, "Fragmento de MOV_OUT rechazado por Memory Stick");
+            log_warning(logger, "[STICK] PID: %u - Fragmento de MOV_OUT rechazado - Dir: %u", pid, direccion_actual);
 
             paquete_destroy(respuesta);
             return false;
@@ -404,12 +404,12 @@ bool ejecutar_copy_mem(t_instruccion* instruccion, t_contexto_ejecucion* context
     t_paquete* respuesta = paquete_recibir(conexion_k_memory);
 
     if (respuesta == NULL) {
-        log_error(logger, "Kernel Memory se desconecto durante COPY_MEM");
+        log_error(logger, "[MEMORIA] PID: %u - Kernel Memory se desconectó durante COPY_MEM", contexto->pid);
         return false;
     }
 
     if(respuesta->codigo_operacion != MSG_OK) {
-        log_error(logger, "Error en COPY_MEM");
+        log_warning(logger, "[MEMORIA] PID: %u - COPY_MEM rechazado por Kernel Memory", contexto->pid);
         paquete_destroy(respuesta);
         return false;
     }
@@ -429,8 +429,8 @@ bool ejecutar_init_proc(t_instruccion* instruccion, t_contexto_ejecucion* contex
     paquete_enviar(paquete, conexion_k_scheduler);
     paquete_destroy(paquete);
 
-    log_info(logger, "Syscall INIT_PROC enviada - PID: %u - Archivo: %s",
-             contexto->pid, instruccion->archivo);
+    log_warning(logger, "[SCHEDULER] PID: %u - Syscall INIT_PROC - Archivo: %s - Prioridad: %u",
+                contexto->pid, instruccion->archivo, instruccion->valor1);
 
     return true;
 }
@@ -451,10 +451,7 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
             paquete_enviar(paquete, conexion_k_scheduler);
             paquete_destroy(paquete);
 
-            log_info(logger,
-                     "Syscall SLEEP enviada al Kernel Scheduler - PID: %u - Tiempo: %u ms",
-                     contexto->pid,
-                     instruccion->valor1);
+            log_warning(logger, "[SCHEDULER] PID: %u - Syscall SLEEP - Tiempo: %u ms", contexto->pid, instruccion->valor1);
 
             return false;
         }
@@ -472,11 +469,7 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
             paquete_enviar(paquete, conexion_k_scheduler);
             paquete_destroy(paquete);
 
-            log_info(logger,
-                    "Syscall STDIN enviada al Kernel Scheduler - PID: %u - Dir: %u - Tamaño: %u",
-                    contexto->pid,
-                    dir_logica,
-                    tamanio);
+            log_warning(logger, "[SCHEDULER] PID: %u - Syscall STDIN - Dir: %u - Tamaño: %u", contexto->pid, dir_logica, tamanio);
 
             return false;
         }
@@ -494,11 +487,7 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
             paquete_enviar(paquete, conexion_k_scheduler);
             paquete_destroy(paquete);
 
-            log_info(logger,
-                    "Syscall STDOUT enviada al Kernel Scheduler - PID: %u - Dir: %u - Tamaño: %u",
-                    contexto->pid,
-                    dir_logica,
-                    tamanio);
+            log_warning(logger, "[SCHEDULER] PID: %u - Syscall STDOUT - Dir: %u - Tamaño: %u", contexto->pid, dir_logica, tamanio);
 
             return false;
         }
@@ -513,11 +502,8 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
             paquete_enviar(paquete, conexion_k_scheduler);
             paquete_destroy(paquete);
 
-            log_info(logger,
-                    "Syscall MEM_ALLOC enviada al Kernel Scheduler - PID: %u - Segmento: %u - Tamaño: %u",
-                    contexto->pid,
-                    instruccion->valor1,
-                    instruccion->valor2);
+            log_warning(logger, "[SCHEDULER] PID: %u - Syscall MEM_ALLOC - Segmento: %u - Tamaño: %u",
+                contexto->pid, instruccion->valor1, instruccion->valor2);
 
             return false;
         }
@@ -530,10 +516,7 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
             paquete_enviar(paquete, conexion_k_scheduler);
             paquete_destroy(paquete);
 
-            log_info(logger,
-                    "Syscall MEM_FREE enviada al Kernel Scheduler - PID: %u - Segmento: %u",
-                    contexto->pid,
-                    instruccion->valor1);
+            log_warning(logger, "[SCHEDULER] PID: %u - Syscall MEM_FREE - Segmento: %u", contexto->pid, instruccion->valor1);
 
             return false;
         }
@@ -577,7 +560,8 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
             paquete_enviar(paquete, conexion_k_scheduler);
             paquete_destroy(paquete);
 
-            log_info(logger, "Syscall %s enviada al Kernel Scheduler - PID: %u - Mutex: %s", nombre_syscall, contexto->pid, instruccion->nombre_mutex);
+            log_warning(logger, "[SCHEDULER] PID: %u - Syscall %s - Mutex: %s", contexto->pid, nombre_syscall, instruccion->nombre_mutex);
+
 
             return false;
         }
@@ -588,7 +572,7 @@ bool ejecutar_syscall(t_instruccion* instruccion, t_contexto_ejecucion* contexto
             send(conexion_k_scheduler, &tipo, sizeof(t_msg_tipo), 0);
             send(conexion_k_scheduler, &(contexto->pid), sizeof(uint32_t), 0);
 
-            log_info(logger, "Syscall EXIT enviada al Kernel Scheduler - PID: %u", contexto->pid);
+            log_warning(logger, "[SCHEDULER] PID: %u - Syscall EXIT", contexto->pid);
 
             return false;
         }

@@ -27,7 +27,7 @@ bool solicitar_contexto_a_memory(uint32_t pid, t_contexto_ejecucion* contexto) {
     }
 
     if (respuesta->codigo_operacion == MSG_RECHAZADO) {
-        log_error(logger, "## PID: %u - Kernel Memory rechazó la solicitud de contexto", pid);
+        log_warning(logger, "[MEMORIA] PID: %u - Kernel Memory rechazó la solicitud de contexto", pid);
         paquete_destroy(respuesta);
         return false;
     }
@@ -195,24 +195,30 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
 
     while(ejecutando) {
 
-        log_info(logger, "## PID: %d - FETCH - Program Counter: %d",contexto->pid, contexto->registros.REG_PC);
+        log_info(logger, "## PID: %u - FETCH - Program Counter: %d",contexto->pid, contexto->registros.REG_PC);
         
         //FETCH
         char* instruccion = fetch(contexto);
 
         if(instruccion == NULL) {
-            log_error(logger, "Error en FETCH");
+            log_error(logger, "## PID: %u - Error en FETCH", contexto->pid);
             /*ejecutando = false;
             continue;*/
             break;
         }
 
-        log_info(logger, "Instruccion recibida: %s", instruccion);
+        log_info(logger, "## PID: %u - Instruccion recibida: %s",contexto->pid, instruccion);
 
         //DECODE
         t_instruccion instruccion_decodeada = decode(instruccion);
 
         //EXECUTE 
+        char* parametros = armar_parametros(instruccion_decodeada);
+        log_info(logger, "## PID: %u - Ejecutando: %s - %s",
+            contexto->pid,
+            opcode_to_string(instruccion_decodeada.opcode),
+            parametros);
+        free(parametros);
         /*
         log_info(logger,
             "## PID: %d - Ejecutando: %s %s %s - %d %d",
@@ -234,14 +240,14 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
         bool incrementar_pc = execute(&instruccion_decodeada, contexto, &hubo_segmentation_fault);
 
         if (hubo_segmentation_fault) {
-            log_error(logger, "## PID: %u - Segmentation Fault", contexto->pid);
+            log_error(logger, "[SEG_FAULT] PID: %u - Proceso finalizado por acceso invalido", contexto->pid);
             enviar_contexto_a_memory(contexto); // Se guarda el contexto antes de que el Scheduler finalice el proceso
             enviar_seg_fault(contexto);// Se informa al Scheduler para que finalice el proceso
             ejecutando = false;
         }
 
         // check_interrupt() 
-        log_info(logger, "Resultado de incremento: %d - Resultado de syscall: %d", incrementar_pc, llamada_sistema);
+        //log_info(logger, "Resultado de incremento: %d - Resultado de syscall: %d", incrementar_pc, llamada_sistema);
 
         if (!hubo_segmentation_fault && !llamada_sistema && incrementar_pc) {
             contexto->registros.REG_PC++;
@@ -278,18 +284,18 @@ bool check_interrupt(t_contexto_ejecucion* contexto) {
             return false;
         }
 
-        log_error(logger, "Error revisando interrupciones");
+        log_error(logger, "[SCHEDULER] Error revisando interrupciones");
         return false;
     }
 
     if (bytes == 0) {
-        log_warning(logger, "Kernel Scheduler desconectado");
+        log_error(logger, "[SCHEDULER] Kernel Scheduler desconectado");
         return false;
     }
-    log_info(logger, "Tipo recibido en interrupt: %d", tipo);
+    //log_info(logger, "Tipo recibido en interrupt: %d", tipo);
 
     if (tipo == MSG_INTERRUPCION) {
-        log_warning(logger, "## Interrupción recibida");
+        log_warning(logger, "## PID: %u - [DESALOJO] Interrupcion recibida", contexto->pid);
         enviar_contexto_a_memory(contexto);
         avisar_interrupcion_a_scheduler(contexto->pid, MOTIVO_FIN_QUANTUM);
         return true;
@@ -297,7 +303,7 @@ bool check_interrupt(t_contexto_ejecucion* contexto) {
     }
 
     else{
-        log_warning(logger, "Mensaje inesperado durante check_interrupt: %d", tipo);
+        log_warning(logger, "[SCHEDULER] PID: %u - Mensaje inesperado durante check_interrupt: %d", contexto->pid, tipo);
         return false;
     }
 
@@ -342,11 +348,11 @@ void enviar_contexto_a_memory(t_contexto_ejecucion* contexto) {
     }
 
     if (respuesta != MSG_OK) {
-        log_error(logger, "Kernel Memory no confirmó la actualización del contexto");
+        log_error(logger, "Kernel Memory no confirmo la actualizacion del contexto");
         return;
     }
 
-    log_info(logger,"## PID: %u - Kernel Memory confirmó la actualización del contexto", contexto->pid);
+    log_warning(logger, "[MEMORIA] PID: %u - Kernel Memory confirmo la actualizacion del contexto", contexto->pid);
 }
 
 void avisar_interrupcion_a_scheduler(uint32_t pid, uint32_t motivo) {
@@ -355,6 +361,8 @@ void avisar_interrupcion_a_scheduler(uint32_t pid, uint32_t motivo) {
     send(conexion_k_scheduler, &tipo, sizeof(t_msg_tipo), 0);
     send(conexion_k_scheduler, &pid, sizeof(uint32_t), 0);
     send(conexion_k_scheduler, &motivo, sizeof(uint32_t), 0);
+
+    log_warning(logger, "[SCHEDULER] PID: %u - [DESALOJO] Aviso de desalojo enviado - Motivo: %u", pid, motivo);
 }
 
 bool es_syscall(t_opcode opcode) {
@@ -370,6 +378,61 @@ bool es_syscall(t_opcode opcode) {
            opcode == EXIT;
 }
 
+// FUNCIONES AUXILIARES PARA LOGS
+
+char* armar_parametros(t_instruccion i) {
+    char buffer[256] = "";
+
+    switch (i.opcode) {
+        case SET:
+        case JNZ:
+            snprintf(buffer, sizeof(buffer), "%s %u", registro_to_string(i.reg1), i.valor1);
+            break;
+
+        case SUM:
+        case SUB:
+        case STDIN:
+        case STDOUT:
+            snprintf(buffer, sizeof(buffer), "%s %s", registro_to_string(i.reg1), registro_to_string(i.reg2));
+            break;
+
+        case MOV_IN:
+        case MOV_OUT:
+        case COPY_MEM:
+            snprintf(buffer, sizeof(buffer), "%s", registro_to_string(i.reg1));
+            break;
+
+        case SLEEP:
+            snprintf(buffer, sizeof(buffer), "%u", i.valor1);
+            break;
+
+        case MEM_ALLOC:
+            snprintf(buffer, sizeof(buffer), "%u %u", i.valor1, i.valor2);
+            break;
+
+        case MEM_FREE:
+            snprintf(buffer, sizeof(buffer), "%u", i.valor1);
+            break;
+
+        case MUTEX_CREATE:
+        case MUTEX_LOCK:
+        case MUTEX_UNLOCK:
+            snprintf(buffer, sizeof(buffer), "%s", i.nombre_mutex ? i.nombre_mutex : "");
+            break;
+
+        case INIT_PROC:
+            snprintf(buffer, sizeof(buffer), "%s %u", i.archivo ? i.archivo : "", i.valor1);
+            break;
+
+        case NOOP:
+        case EXIT:
+        default:
+            buffer[0] = '\0';
+            break;
+    }
+
+    return strdup(buffer);
+}
 
 char* opcode_to_string(t_opcode opcode) {
 
@@ -429,4 +492,6 @@ char* registro_to_string(t_registro_handler reg) {
         default:    return "NULL";
     }
 }
+
+
 

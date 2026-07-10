@@ -13,13 +13,15 @@ t_direccion_fisica traducir_direccion(t_contexto_ejecucion* contexto,uint32_t di
     t_segmento* segmento = obtener_segmento(contexto, numero_segmento);
     
     if(segmento == NULL){
-        log_error(logger,"No existe segmento %u para PID %u", numero_segmento, contexto->pid);
+        log_warning(logger, "## PID: %u - [SEG_FAULT] No existe el segmento %u", contexto->pid, numero_segmento);
         resultado.segmentation_fault = true;
         return resultado;
     }
 
     if(desplazamiento + bytes > segmento->limite)
     {
+        log_warning(logger, "## PID: %u - [SEG_FAULT] Segmento %u - Desplazamiento: %u + Tamaño: %u > Límite: %u",
+                    contexto->pid, numero_segmento, desplazamiento, bytes, segmento->limite);
         resultado.segmentation_fault = true;
         return resultado;
     }

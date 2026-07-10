@@ -5,7 +5,6 @@
 
 #include "conexiones_cpu.h"
 #include "inicializar_cpu.h"
-#include "comunicaciones_cpu.h"
 #include "ciclo_cpu.h"
 
 
