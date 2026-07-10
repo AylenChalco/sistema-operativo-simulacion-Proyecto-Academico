@@ -443,7 +443,7 @@ t_resultado_crear_segmento km_crear_segmento(uint32_t pid, uint32_t id_segmento,
         pthread_mutex_unlock(&mutex_procesos_km);
 
         if (memoria_libre >= tamanio) {//Hay suficiente memoria, pero repartida entre varios huecos no contiguos.
-            log_info(logger, "## PID: %u - Segmento %u requiere compactación - Tamaño: %u", pid, id_segmento, tamanio);
+            log_warning(logger, "## PID: %u - [COMPACTACION] Segmento %u requiere compactación - Pedido: %u - Libre total: %u (fragmentado)", pid, id_segmento, tamanio, memoria_libre);
             return KM_SEGMENTO_REQUIERE_COMPACTACION;
         }
 
@@ -482,6 +482,7 @@ t_resultado_crear_segmento km_crear_segmento(uint32_t pid, uint32_t id_segmento,
 bool km_compactar(t_mover_rango_fisico mover_rango) {
     pthread_mutex_lock(&mutex_procesos_km);
     pthread_mutex_lock(&mutex_memoria_usuario);
+    log_warning(logger, "[COMPACTACION] Inicio");
 
     t_list* segmentos_ordenados = list_create();
 
@@ -536,6 +537,7 @@ bool km_compactar(t_mover_rango_fisico mover_rango) {
 
         proxima_base += segmento->limite;
     }
+    
 
     list_clean_and_destroy_elements(lista_huecos_libres, free);
 
@@ -1007,12 +1009,22 @@ bool km_escribir_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio
 
 // Inicializo el bitmap del SWAP cuando se conecta
 void km_registrar_swap(int fd, uint32_t block_sz, uint32_t file_sz) {
+
+    if (block_sz == 0 || file_sz == 0 || file_sz % block_sz != 0) {
+        log_error(logger, "[SWAP] Configuración inválida - Block: %u - File: %u", block_sz, file_sz);
+    }
+
     pthread_mutex_lock(&mutex_swap);
     fd_swap = fd;
     swap_block_size = block_sz;
     swap_file_size = file_sz;
     cantidad_bloques_swap = file_sz / block_sz;
     bitmap_swap = calloc(cantidad_bloques_swap, sizeof(uint8_t));
+
+    if (block_sz == 0 || file_sz == 0 || file_sz % block_sz != 0) {
+        log_error(logger, "[SWAP] Configuración inválida - Block: %u - File: %u", block_sz, file_sz);
+    }
+
     pthread_mutex_unlock(&mutex_swap);
     log_info(logger, "## SWAP registrado - Bloques: %u - Tamaño bloque: %u", 
              cantidad_bloques_swap, swap_block_size);
@@ -1037,6 +1049,12 @@ bool km_suspender_proceso(uint32_t pid) {
         pthread_mutex_unlock(&mutex_procesos_km);
         log_error(logger, "## PID: %u - No existe el proceso a suspender", pid);
         return false;
+    }
+
+    if (proceso->segmentos_en_swap != NULL) {
+        pthread_mutex_unlock(&mutex_procesos_km);
+        log_warning(logger, "[SWAP] PID: %u - Ya estaba suspendido, se ignora el pedido duplicado", pid);
+        return false; //Por ahora solo es un log, deberia implementarlo si correponde
     }
 
     // Para cada segmento: leer contenido, mandarlo al SWAP, liberar memoria física
@@ -1070,12 +1088,17 @@ bool km_suspender_proceso(uint32_t pid) {
         t_paquete* p = paquete_create(MSG_MS_ESCRIBIR_DATOS);
         buffer_add_uint32(p->buffer, (uint32_t)nro_bloque);
         buffer_add(p->buffer, contenido, swap_block_size);
+        log_info(logger, "[SWAP] PID: %u - Enviando segmento %u a bloque %d - FD SWAP: %d", pid, segmento->id, nro_bloque, fd_swap);
+
         paquete_enviar(p, fd_swap);
         paquete_destroy(p);
         free(contenido);
 
         // Esperar confirmación del SWAP
         t_paquete* respuesta = paquete_recibir(fd_swap);
+        if (respuesta == NULL) {
+            log_error(logger, "[SWAP] PID: %u - SWAP no respondió (o se desconectó) al escribir bloque %d", pid, nro_bloque);
+            }
         bool ok = respuesta && respuesta->codigo_operacion == MSG_OK;
         if (respuesta) paquete_destroy(respuesta);
 
@@ -1158,6 +1181,7 @@ bool km_des_suspender_proceso(uint32_t pid) {
         // Leer del SWAP
         t_paquete* p = paquete_create(MSG_MS_LEER_DATOS);
         buffer_add_uint32(p->buffer, ss->bloque_swap);
+        log_info(logger, "[SWAP] PID: %u - Solicitando lectura del bloque %u", pid, ss->bloque_swap);
         paquete_enviar(p, fd_swap);
         paquete_destroy(p);
 

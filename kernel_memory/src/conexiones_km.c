@@ -351,8 +351,10 @@ void* atender_clientes_km(void* arg) {
                 } else if (tipo == MSG_SUSPENDER_PROCESO) {
                     uint32_t pid;
                     recv(fd_cliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+                    log_warning(logger, "[SCHEDULER] Solicitud de suspensión recibida - PID: %u", pid);
 
                     bool ok = km_suspender_proceso(pid);
+                    log_warning(logger, "[SCHEDULER] Respondiendo suspensión - PID: %u - Resultado: %s", pid, ok ? "OK" : "ERROR");
 
                     // Notificar al KS que terminó la suspensión
                     t_msg_tipo respuesta = ok ? MSG_OK : MSG_RECHAZADO;
