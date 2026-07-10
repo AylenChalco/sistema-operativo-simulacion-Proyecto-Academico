@@ -31,8 +31,13 @@ int main(int argc, char* argv[]) {
     char*  puerto_memory    = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
     char*  puerto_escucha   = config_get_string_value(config, "PUERTO_ESCUCHA");       
     int    quantum          = config_get_int_value(config,    "RR_QUANTUM");
-    char*  algoritmo_str    = config_get_string_value(config, "PLANIFICATION_ALGORITHM"); 
-    char** algoritmos_colas = config_get_array_value(config,  "QUEUES_ALGORITHMS");       
+    char*  algoritmo_str    = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
+    char** algoritmos_colas = NULL;
+    //Si PLANIFICATION_ALGORITHM = CMN, tendra cola de algorimos.
+    //Si PLANIFICATION_ALGORITHM = RR o FIFO, algoritmos_colas = NULL.
+    if (strcmp(algoritmo_str, "CMN") == 0) {
+        algoritmos_colas = config_get_array_value(config, "QUEUES_ALGORITHMS");
+    }       
     suspension_timeout      = config_get_int_value(config,    "SUSPENSION_TIMEOUT");
     queue_preemption        = strcmp(config_get_string_value(config, "QUEUE_PREEMPTION"), "TRUE") == 0;
     // --- LOGGER ---
@@ -53,7 +58,11 @@ int main(int argc, char* argv[]) {
 
     // --- PLANIFICADOR --- 
     int num_colas = 0;
-    while (algoritmos_colas[num_colas] != NULL) num_colas++;
+    //En caso que sea CMN, se contara los algoritmos
+    if (algoritmos_colas != NULL) {
+    while (algoritmos_colas[num_colas] != NULL)
+        num_colas++;
+    }
 
     t_algoritmo algoritmo;
     if (strcmp(algoritmo_str, "FIFO") == 0)    algoritmo = FIFO;
@@ -61,7 +70,7 @@ int main(int argc, char* argv[]) {
     else                                        algoritmo = CMN;
 
     planificador_init(algoritmo, quantum, num_colas, algoritmos_colas);
-    string_array_destroy(algoritmos_colas);
+    if (algoritmos_colas != NULL) {string_array_destroy(algoritmos_colas);}
 
     pthread_t th_largo, th_corto, th_mediano;
     pthread_create(&th_largo,   NULL, hilo_largo_plazo,  NULL);
