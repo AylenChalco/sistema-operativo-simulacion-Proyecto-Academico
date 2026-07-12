@@ -15,7 +15,7 @@ pthread_mutex_t mutex_ios  = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t  cond_cpu_libre       = PTHREAD_COND_INITIALIZER;
 pthread_mutex_t mutex_cond_cpu_libre = PTHREAD_MUTEX_INITIALIZER;
 
-
+pthread_mutex_t mutex_envio;
 
 static const char* io_tipo_to_string(t_io_tipo tipo) {
     switch (tipo) {
@@ -69,6 +69,7 @@ void* atender_conexion(void* arg) {
             cpu->desalojo_compactacion_pendiente = false;
             cpu->desalojo_prioridad_pendiente = false;
             cpu->esperando_respuesta_memoria = false;
+            pthread_mutex_init(&cpu->mutex_envio, NULL);
 
 
             pthread_mutex_lock(&mutex_cpus);
@@ -131,6 +132,7 @@ static void remover_cpu(int fd_cpu) {
 
         if (cpu->fd == fd_cpu) {
             list_remove(cpus_conectadas, i);
+            pthread_mutex_destroy(&cpu->mutex_envio);//destruyo mutex de ese cpu
             free(cpu);
             break;
         }
@@ -735,6 +737,7 @@ void* atender_km(void* arg) {
             case MSG_MEMORIA_DISPONIBLE: {
                 log_info(logger, "## KM - Memoria disponible");
                 pthread_mutex_lock(&mutex_cond_memoria);
+                evento_memoria_pendiente = true;
                 pthread_cond_signal(&cond_memoria);
                 pthread_mutex_unlock(&mutex_cond_memoria);
                 break;

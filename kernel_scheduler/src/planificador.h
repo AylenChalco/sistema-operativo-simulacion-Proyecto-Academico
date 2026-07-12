@@ -78,6 +78,7 @@ extern pthread_mutex_t mutex_cond_new;
 // --- Semáforo para despertar a la memoria ---
 extern pthread_cond_t  cond_memoria;
 extern pthread_mutex_t mutex_cond_memoria;
+extern bool evento_memoria_pendiente;
 
 // --- SUSPENSION TIME
 extern int suspension_timeout;
@@ -110,5 +111,6 @@ void reencolar_proceso_despues_de_syscall(t_proceso* proceso);
 bool mas_prioritario_primero(void* a, void* b);
 void des_suspender_a_ready(uint32_t pid);
 void continuar_en_misma_cpu(t_proceso* proceso); //cambiar el reencolar.
+void limpiar_interrupcion_pendiente_cpu(int fd_cpu);
 
 #endif

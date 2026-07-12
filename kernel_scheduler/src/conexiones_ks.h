@@ -16,6 +16,7 @@ typedef struct {
     bool desalojo_compactacion_pendiente;
     bool desalojo_prioridad_pendiente; 
     bool esperando_respuesta_memoria;
+    pthread_mutex_t mutex_envio;
 } t_cpu_conectada;
 
 extern pthread_cond_t  cond_cpu_libre;

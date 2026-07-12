@@ -177,10 +177,19 @@ void ejecutar_ciclo_cpu(char* ip_stick, uint32_t id_cpu) {
                 list_destroy_and_destroy_elements(contexto.tabla_segmentos, free);
 
                 break;
+            
+            case MSG_INTERRUPCION: {
+                // Llega una interrupción "residual": el timer de quantum del Scheduler
+                // la mandó justo antes de enterarse de que el proceso ya se autobloqueó
+                // por syscall (SLEEP/STDIN/STDOUT/MEM_ALLOC/etc). Es una carrera esperable
+                 // y no indica corrupción de protocolo: se descarta sin más acción.
+                log_warning(logger, "Interrupción residual descartada (carrera con timer de quantum)");
+                break;
+            }
 
             default:
 
-                log_warning(logger, "Mensaje de Scheduler desconocido. No llego ningun PID del proximo proceso");
+                log_warning(logger, "Mensaje de Scheduler desconocido. No llego ningun PID del proximo proceso. Tipo mensaje: %u", tipo_mensaje);
 
                 break;
         }

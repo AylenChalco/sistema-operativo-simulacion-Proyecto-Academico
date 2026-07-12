@@ -43,6 +43,7 @@ bool queue_preemption = false;
 // --- Semáforo para despertar la memoria ---
 pthread_cond_t  cond_memoria       = PTHREAD_COND_INITIALIZER;
 pthread_mutex_t mutex_cond_memoria = PTHREAD_MUTEX_INITIALIZER;
+bool evento_memoria_pendiente = false;   // 
 
 // algoritmo activo
 static t_algoritmo algoritmo_activo;
@@ -319,9 +320,11 @@ void* hilo_corto_plazo(void* arg) {
         pthread_mutex_unlock(&mutex_exec);
 
         // Mandar PID a la CPU
+        pthread_mutex_lock(&cpu->mutex_envio); //mutex
         t_msg_tipo op = MSG_SYSCALL_KERNEL;
         send(cpu->fd, &op, sizeof(t_msg_tipo), 0);
         send(cpu->fd, &proceso->pid, sizeof(uint32_t), 0);
+        pthread_mutex_unlock(&cpu->mutex_envio);
 
         pthread_mutex_unlock(&mutex_compactacion);
 
@@ -346,7 +349,10 @@ void* hilo_mediano_plazo(void* arg) {
     while (1) {
         // esperar a que KM avise que hay memoria disponible
         pthread_mutex_lock(&mutex_cond_memoria);
-        pthread_cond_wait(&cond_memoria, &mutex_cond_memoria);
+        while (!evento_memoria_pendiente) {
+            pthread_cond_wait(&cond_memoria, &mutex_cond_memoria);
+        }
+        evento_memoria_pendiente = false;   // consumimos el evento
         pthread_mutex_unlock(&mutex_cond_memoria);
 
         pthread_mutex_lock(&mutex_susp_ready);
@@ -423,6 +429,7 @@ void bloquear_proceso(t_proceso* proceso) {
 
     proceso->fd_cpu = -1;
     if (fd_cpu_anterior != -1) {
+        limpiar_interrupcion_pendiente_cpu(fd_cpu_anterior);
         liberar_cpu(fd_cpu_anterior);
     }
 
@@ -447,6 +454,14 @@ void desbloquear_proceso(t_proceso* proceso) {
         pthread_mutex_lock(&mutex_susp_ready);
         list_add(lista_susp_ready, proceso);
         pthread_mutex_unlock(&mutex_susp_ready);
+
+        // NUEVO: despertar al mediano plazo, por si la señal de
+        // MEMORIA_DISPONIBLE ya se disparó antes de que el proceso
+        // llegara a esta lista.
+        pthread_mutex_lock(&mutex_cond_memoria);
+        evento_memoria_pendiente = true;
+        pthread_cond_signal(&cond_memoria);
+        pthread_mutex_unlock(&mutex_cond_memoria);
 
         return;   // queda en SUSP READY hasta que el mediano plazo lo des suspenda
     }
@@ -569,8 +584,9 @@ void bloquear_proceso_por_memoria(t_proceso* proceso) {
     list_add(lista_block, proceso);
     pthread_mutex_unlock(&mutex_block);
 
-    pthread_mutex_lock(&mutex_cpus);
+    limpiar_interrupcion_pendiente_cpu(fd_cpu_reservada);
 
+    pthread_mutex_lock(&mutex_cpus);
     for (int i = 0; i < list_size(cpus_conectadas); i++) {
         t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
 
@@ -593,6 +609,7 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
 
     int fd_cpu_reservada = proceso->fd_cpu;
     bool cpu_encontrada = false;
+    t_cpu_conectada* cpu_conectada_correspondiente = NULL;
 
     pthread_mutex_lock(&mutex_cpus);
 
@@ -603,6 +620,7 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
             cpu->esperando_respuesta_memoria = false;
             cpu->ocupada = true;
             cpu_encontrada = true;
+            cpu_conectada_correspondiente = cpu;
             break;
         }
     }
@@ -626,12 +644,11 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
     list_add(lista_exec, proceso);
     pthread_mutex_unlock(&mutex_exec);
 
+    pthread_mutex_lock(&cpu_conectada_correspondiente->mutex_envio);
     t_msg_tipo mensaje = MSG_SYSCALL_KERNEL;
-
     ssize_t bytes_mensaje = send(fd_cpu_reservada, &mensaje, sizeof(t_msg_tipo), 0);
-
     ssize_t bytes_pid = send(fd_cpu_reservada, &proceso->pid, sizeof(uint32_t), 0);
-
+    pthread_mutex_unlock(&cpu_conectada_correspondiente->mutex_envio);
 
     if (bytes_mensaje != (ssize_t) sizeof(t_msg_tipo) || bytes_pid != (ssize_t) sizeof(uint32_t)) {
         log_error(logger, "No se pudo devolver el proceso %u a su CPU reservada", proceso->pid);
@@ -681,8 +698,10 @@ void intentar_desalojo_por_prioridad(t_proceso* recien_llegado) {
             cpu->interrupcion_pendiente = true;
             cpu->desalojo_prioridad_pendiente = true;
 
+            pthread_mutex_lock(&cpu->mutex_envio);//mutex
             t_msg_tipo interrupcion = MSG_INTERRUPCION;
             send(cpu->fd, &interrupcion, sizeof(t_msg_tipo), 0);
+            pthread_mutex_unlock(&cpu->mutex_envio);
             break;
         }
     }
@@ -749,6 +768,18 @@ t_proceso* buscar_proceso_por_pid(uint32_t pid) {
     pthread_mutex_unlock(&mutex_block);
     if (p) return p;
 
+    // Busca en SUSP_BLOCK   
+    pthread_mutex_lock(&mutex_susp_block);
+    p = list_find(lista_susp_block, _coincide);
+    pthread_mutex_unlock(&mutex_susp_block);
+    if (p) return p;
+
+    // Busca en SUSP_READY   
+    pthread_mutex_lock(&mutex_susp_ready);
+    p = list_find(lista_susp_ready, _coincide);
+    pthread_mutex_unlock(&mutex_susp_ready);
+    if (p) return p;
+
     return NULL;
 }
 
@@ -774,6 +805,7 @@ void finalizar_proceso(uint32_t pid, char* motivo) {
 
     // Liberar la CPU si estaba ejecutando
     if (fd_cpu_anterior != -1) {
+        limpiar_interrupcion_pendiente_cpu(fd_cpu_anterior);
         liberar_cpu(fd_cpu_anterior);
     }
 
@@ -806,9 +838,10 @@ void* hilo_timer_quantum(void* arg) {
 
         cpu->interrupcion_pendiente = true;
 
+        pthread_mutex_lock(&cpu->mutex_envio);//mutex
         t_msg_tipo interrupcion = MSG_INTERRUPCION;
-
         ssize_t enviados = send(cpu->fd, &interrupcion, sizeof(t_msg_tipo), 0);
+        pthread_mutex_unlock(&cpu->mutex_envio);
 
         if (enviados != (ssize_t) sizeof(t_msg_tipo)) {
             log_error(logger, "No se pudo enviar la interrupcion por fin de quantum del proceso %u a la CPU %u", pid_inicial, cpu->id);
@@ -907,4 +940,16 @@ void finalizar_todos_los_procesos() {
 
 t_algoritmo obtener_algoritmo() {
     return algoritmo_activo;
+}
+
+void limpiar_interrupcion_pendiente_cpu(int fd_cpu) {
+    pthread_mutex_lock(&mutex_cpus);
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+        if (cpu->fd == fd_cpu) {
+            cpu->interrupcion_pendiente = false;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_cpus);
 }
