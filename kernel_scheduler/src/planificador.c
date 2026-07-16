@@ -55,6 +55,11 @@ typedef struct {
     uint64_t generacion_ejecucion;
 } t_timer_quantum_args;
 
+typedef struct {
+    uint32_t pid;
+    uint64_t generacion_bloqueo;
+} t_timer_suspension_args;
+
 static void iniciar_timer_quantum(
     uint32_t pid,
     uint32_t prioridad,
@@ -388,7 +393,7 @@ void* hilo_mediano_plazo(void* arg) {
 }
 
 void* hilo_timer_suspension(void* arg) {
-    uint32_t pid = *(uint32_t*) arg;
+    t_timer_suspension_args datos = *(t_timer_suspension_args*) arg;
     free(arg);
 
     usleep(suspension_timeout * 1000);
@@ -401,10 +406,13 @@ void* hilo_timer_suspension(void* arg) {
     t_proceso* proceso = NULL;
     for (int i = 0; i < list_size(lista_block); i++) {
         t_proceso* p = list_get(lista_block, i);
-        if (p->pid == pid) { proceso = p; break; }
+        if (p->pid == datos.pid && p->estado == BLOCK && p->generacion_bloqueo == datos.generacion_bloqueo) {
+            proceso = p;
+            break;
+        }
     }
 
-    if (proceso != NULL && proceso->estado == BLOCK) {
+    if (proceso != NULL) {
         list_remove_element(lista_block, proceso);       // sale de BLOCK
         proceso_transicion(proceso, SUSP_BLOCK);         // de BLOCK a SUSP BLOCK
 
@@ -421,7 +429,7 @@ void* hilo_timer_suspension(void* arg) {
     if (suspendido) {
         t_msg_tipo op = MSG_SUSPENDER_PROCESO;
         send(fd_kernel_memory, &op, sizeof(t_msg_tipo), 0);
-        send(fd_kernel_memory, &pid, sizeof(uint32_t), 0);
+        send(fd_kernel_memory, &datos.pid, sizeof(uint32_t), 0);
     }
 
     return NULL;
@@ -437,7 +445,11 @@ void bloquear_proceso(t_proceso* proceso) {
 
     proceso_transicion(proceso, BLOCK);
 
+    //Cada entrada a BLOCK recibe una generación distinta, para que un timer viejo no pueda suspender a un proceso actual.
     pthread_mutex_lock(&mutex_block);
+    proceso->generacion_bloqueo++;
+    uint32_t pid = proceso->pid;
+    uint64_t generacion_bloqueo = proceso->generacion_bloqueo;
     list_add(lista_block, proceso);
     pthread_mutex_unlock(&mutex_block);
 
@@ -447,11 +459,26 @@ void bloquear_proceso(t_proceso* proceso) {
         liberar_cpu(fd_cpu_anterior);
     }
 
-    // Lanzar timer de suspensión (lo que ya teníamos)
-    uint32_t* pid_ptr = malloc(sizeof(uint32_t));
-    *pid_ptr = proceso->pid;
+     t_timer_suspension_args* args = malloc(sizeof(t_timer_suspension_args));
+
+     if (args == NULL) {
+        log_error(logger, "No se pudo reservar memoria para el timer de suspensión del proceso %u", pid);
+        return;
+    }
+
+    args->pid = pid;
+    args->generacion_bloqueo = generacion_bloqueo;
+
     pthread_t hilo;
-    pthread_create(&hilo, NULL, hilo_timer_suspension, pid_ptr);
+
+    int resultado = pthread_create(&hilo, NULL, hilo_timer_suspension, args);
+
+    if (resultado != 0) {
+        log_error(logger, "No se pudo crear el timer de suspensión del proceso %u", pid);
+        free(args);
+        return;
+    }
+
     pthread_detach(hilo);
 }
 
@@ -607,6 +634,7 @@ void bloquear_proceso_por_memoria(t_proceso* proceso) {
     proceso_transicion(proceso, BLOCK);
 
     pthread_mutex_lock(&mutex_block);
+    proceso->generacion_bloqueo++;// se cuentan la cantidad de bloqueos para invalidar timers anteriores
     list_add(lista_block, proceso);
     pthread_mutex_unlock(&mutex_block);
 
@@ -776,6 +804,7 @@ t_proceso* proceso_crear(uint32_t prioridad, char* path) {
     p->prioridad = prioridad;
     p->prioridad_original = prioridad;
     p->generacion_ejecucion = 0;
+    p->generacion_bloqueo = 0;
     p->estado    = NEW;
     p->fd_cpu    = -1;
     p->path      = strdup(path);

@@ -35,6 +35,7 @@ typedef struct {
     uint32_t  prioridad;
     uint32_t  prioridad_original; //por si hay herencia
     uint64_t generacion_ejecucion;
+    uint64_t generacion_bloqueo;
     t_estado  estado;
     int       fd_cpu;        // fd de la CPU que lo está ejecutando (-1 si no ejecuta)
     long      tiempo_bloqueo; // timestamp de cuando entró a BLOCK (para mediano plazo)
