@@ -2,6 +2,7 @@
 
 #define MOTIVO_FIN_QUANTUM 1
 
+static bool scheduler_conectado = true;
 
 bool solicitar_contexto_a_memory(uint32_t pid, t_contexto_ejecucion* contexto) {
     
@@ -129,7 +130,7 @@ void ejecutar_ciclo_cpu(char* ip_stick, uint32_t id_cpu) {
 
     log_info(logger, "## Inicio ciclo de ejecucion");
 
-    while (1) {
+    while (scheduler_conectado) {
 
         //Variables necesarias
         
@@ -139,6 +140,20 @@ void ejecutar_ciclo_cpu(char* ip_stick, uint32_t id_cpu) {
 
         if (bytes_recibidos == 0) {
             log_warning(logger, "Kernel Scheduler desconectado");
+            scheduler_conectado = false;
+            break;
+        }
+
+        if (bytes_recibidos < 0) {
+            if (errno == EINTR) continue;
+            log_error(logger, "Error recibiendo un mensaje de Kernel Scheduler");
+            scheduler_conectado = false;
+            break;
+        }
+
+        if (bytes_recibidos != sizeof(tipo_mensaje)) {
+            log_error(logger, "Se recibió un mensaje incompleto de Kernel Scheduler");
+            scheduler_conectado = false;
             break;
         }
         
@@ -189,7 +204,7 @@ void ejecutar_ciclo_cpu(char* ip_stick, uint32_t id_cpu) {
 
             default:
 
-                log_warning(logger, "Mensaje de Scheduler desconocido. No llego ningun PID del proximo proceso. Tipo mensaje: %u", tipo_mensaje);
+                log_warning(logger, "Mensaje de Scheduler desconocido. Tipo recibido: %u", tipo_mensaje);
 
                 break;
         }
@@ -279,46 +294,47 @@ void ejecutar_proceso(t_contexto_ejecucion* contexto) {
 }
 
 bool check_interrupt(t_contexto_ejecucion* contexto) {
-    t_msg_tipo tipo;
+    t_msg_tipo tipo = 0;
 
-    ssize_t bytes = recv(
-        conexion_k_scheduler,
-        &tipo,
-        sizeof(t_msg_tipo),
-        MSG_DONTWAIT
-    );
+    
+    //primero se inspecciona el próximo mensaje sin retirarlo del socket para que check_interrupt no pueda consumir un mensaje destinado al ciclo principal.
+    ssize_t bytes = recv(conexion_k_scheduler, &tipo, sizeof(tipo), MSG_PEEK | MSG_DONTWAIT);
 
     if (bytes < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            return false;
-        }
-
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return false;
         log_error(logger, "[SCHEDULER] Error revisando interrupciones");
-        return false;
+        scheduler_conectado = false;
+        return true;
     }
 
     if (bytes == 0) {
-        log_error(logger, "[SCHEDULER] Kernel Scheduler desconectado");
-        return false;
-    }
-    //log_info(logger, "Tipo recibido en interrupt: %d", tipo);
-
-    if (tipo == MSG_INTERRUPCION) {
-        log_warning(logger, "## PID: %u - [DESALOJO] Interrupcion recibida", contexto->pid);
-        enviar_contexto_a_memory(contexto);
-        avisar_interrupcion_a_scheduler(contexto->pid, MOTIVO_FIN_QUANTUM);
+        log_warning(logger, "[SCHEDULER] Kernel Scheduler desconectado");
+        scheduler_conectado = false;
         return true;
-        
     }
 
-    else{
-        log_warning(logger, "[SCHEDULER] PID: %u - Mensaje inesperado durante check_interrupt: %d", contexto->pid, tipo);
-        return false;
+    if (bytes < (ssize_t) sizeof(tipo)) return false;
+
+    // Si el próximo mensaje no es una interrupción, se deja intacto para que lo reciba ejecutar_ciclo_cpu().
+    if (tipo != MSG_INTERRUPCION) return false;
+
+    //Ahora sí se retira del socket.
+    bytes = recv(conexion_k_scheduler, &tipo, sizeof(tipo), MSG_WAITALL);
+
+    if (bytes != sizeof(tipo)) {
+        log_error(logger, "[SCHEDULER] No se pudo recibir la interrupción completa");
+
+        scheduler_conectado = false;
+        return true;
     }
 
-    
+    log_warning(logger, "## PID: %u - [DESALOJO] Interrupcion recibida", contexto->pid);
 
-   
+    enviar_contexto_a_memory(contexto);
+
+    avisar_interrupcion_a_scheduler(contexto->pid, MOTIVO_FIN_QUANTUM);
+
+    return true;
 }
 
 void enviar_contexto_a_memory(t_contexto_ejecucion* contexto) {

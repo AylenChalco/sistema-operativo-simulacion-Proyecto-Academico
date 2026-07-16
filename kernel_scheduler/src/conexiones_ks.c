@@ -2,8 +2,7 @@
 #include "io_ks.h"
 #include "planificador.h"
 #include "mutex.h"
-
-
+#include <errno.h>
 
 extern t_log* logger;
 
@@ -15,7 +14,6 @@ pthread_mutex_t mutex_ios  = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t  cond_cpu_libre       = PTHREAD_COND_INITIALIZER;
 pthread_mutex_t mutex_cond_cpu_libre = PTHREAD_MUTEX_INITIALIZER;
 
-pthread_mutex_t mutex_envio;
 
 static const char* io_tipo_to_string(t_io_tipo tipo) {
     switch (tipo) {
@@ -28,6 +26,59 @@ static const char* io_tipo_to_string(t_io_tipo tipo) {
         default:
             return "INVALID";
     }
+}
+
+static bool enviar_todo_cpu(int fd, const void* datos, size_t tamanio) {
+    const char* cursor = datos;
+    size_t total_enviado = 0;
+
+    while (total_enviado < tamanio) {
+        ssize_t enviados = send(fd, cursor + total_enviado, tamanio - total_enviado, MSG_NOSIGNAL);
+        if (enviados < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+
+        if (enviados == 0) return false;
+
+        total_enviado += (size_t) enviados;
+    }
+
+    return true;
+}
+
+bool enviar_mensaje_cpu_bajo_mutex_cpus(t_cpu_conectada* cpu, t_msg_tipo mensaje, const void* payload, size_t payload_size) {
+    if (cpu == NULL) return false;
+    
+    if (payload_size > 0 && payload == NULL) return false;
+
+    pthread_mutex_lock(&cpu->mutex_envio);
+    bool resultado = enviar_todo_cpu(cpu->fd, &mensaje, sizeof(t_msg_tipo));
+
+    if (resultado && payload_size > 0) {
+        resultado = enviar_todo_cpu(cpu->fd, payload, payload_size);
+    }
+    pthread_mutex_unlock(&cpu->mutex_envio);
+
+    return resultado;
+}
+
+bool enviar_mensaje_cpu(int fd_cpu, t_msg_tipo mensaje, const void* payload, size_t payload_size) {
+    bool resultado = false;
+
+    pthread_mutex_lock(&mutex_cpus);
+
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+
+        if (cpu->fd == fd_cpu) {
+            resultado = enviar_mensaje_cpu_bajo_mutex_cpus(cpu, mensaje, payload, payload_size);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_cpus);
+
+    return resultado;
 }
 
 void conexiones_init() {

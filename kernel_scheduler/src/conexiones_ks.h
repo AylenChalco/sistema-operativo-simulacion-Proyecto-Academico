@@ -33,5 +33,7 @@ void  conexiones_destroy();
 t_cpu_conectada* buscar_cpu_libre();
 void liberar_cpu(int fd_cpu);
 void atender_cpu(int fd_cliente, uint32_t id_cpu);
+bool enviar_mensaje_cpu(int fd_cpu, t_msg_tipo mensaje, const void* payload, size_t payload_size);
+bool enviar_mensaje_cpu_bajo_mutex_cpus(t_cpu_conectada* cpu, t_msg_tipo mensaje, const void* payload, size_t payload_size);
 void* atender_km(void* arg);
 #endif

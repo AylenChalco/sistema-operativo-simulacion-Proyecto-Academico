@@ -117,11 +117,9 @@ void iniciar_compactacion() {
 
         cpu->interrupcion_pendiente = true;
 
-        t_msg_tipo interrupcion = MSG_INTERRUPCION;
+        bool enviado = enviar_mensaje_cpu_bajo_mutex_cpus(cpu, MSG_INTERRUPCION, NULL, 0);
 
-        ssize_t enviados = send(cpu->fd, &interrupcion, sizeof(t_msg_tipo), 0);
-
-        if (enviados != sizeof(t_msg_tipo)) {
+        if (!enviado) {
             log_error(logger, "No se pudo solicitar el desalojo por compactacion a CPU %u", cpu->id);
 
             cpu->interrupcion_pendiente = false;
@@ -344,11 +342,10 @@ void* hilo_corto_plazo(void* arg) {
         pthread_mutex_unlock(&mutex_exec);
 
         // Mandar PID a la CPU
-        pthread_mutex_lock(&cpu->mutex_envio); //mutex
-        t_msg_tipo op = MSG_SYSCALL_KERNEL;
-        send(cpu->fd, &op, sizeof(t_msg_tipo), 0);
-        send(cpu->fd, &pid_despachado, sizeof(uint32_t), 0);
-        pthread_mutex_unlock(&cpu->mutex_envio);
+        bool enviado = enviar_mensaje_cpu(fd_cpu_despachada, MSG_SYSCALL_KERNEL, &pid_despachado, sizeof(uint32_t));
+        if (!enviado) {
+            log_error(logger, "No se pudo enviar el proceso %u a la CPU", pid_despachado);
+        }
 
         pthread_mutex_unlock(&mutex_compactacion);
 
@@ -610,9 +607,12 @@ void continuar_en_misma_cpu(t_proceso* proceso) {
 
     pthread_mutex_unlock(&mutex_exec);
 
-    t_msg_tipo op = MSG_SYSCALL_KERNEL;
-    send(fd_cpu, &op, sizeof(t_msg_tipo), 0);
-    send(fd_cpu, &pid, sizeof(uint32_t), 0);
+    bool enviado = enviar_mensaje_cpu(fd_cpu, MSG_SYSCALL_KERNEL, &pid, sizeof(uint32_t));
+
+    if (!enviado) {
+        log_error(logger, "No se pudo devolver el proceso %u a la CPU", pid);
+        return;
+    }
 
     iniciar_timer_quantum(pid, prioridad, fd_cpu, generacion);
 }
@@ -663,7 +663,6 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
 
     int fd_cpu_reservada = proceso->fd_cpu;
     bool cpu_encontrada = false;
-    t_cpu_conectada* cpu_conectada_correspondiente = NULL;
 
     pthread_mutex_lock(&mutex_cpus);
 
@@ -674,7 +673,6 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
             cpu->esperando_respuesta_memoria = false;
             cpu->ocupada = true;
             cpu_encontrada = true;
-            cpu_conectada_correspondiente = cpu;
             break;
         }
     }
@@ -704,13 +702,9 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
     list_add(lista_exec, proceso);
     pthread_mutex_unlock(&mutex_exec);
 
-    pthread_mutex_lock(&cpu_conectada_correspondiente->mutex_envio);
-    t_msg_tipo mensaje = MSG_SYSCALL_KERNEL;
-    ssize_t bytes_mensaje = send(fd_cpu_reservada, &mensaje, sizeof(t_msg_tipo), 0);
-    ssize_t bytes_pid = send(fd_cpu_reservada, &pid, sizeof(uint32_t), 0);
-    pthread_mutex_unlock(&cpu_conectada_correspondiente->mutex_envio);
+    bool enviado = enviar_mensaje_cpu(fd_cpu_reservada, MSG_SYSCALL_KERNEL, &pid, sizeof(uint32_t));
 
-    if (bytes_mensaje != (ssize_t) sizeof(t_msg_tipo) || bytes_pid != (ssize_t) sizeof(uint32_t)) {
+    if (!enviado) {
         log_error(logger, "No se pudo devolver el proceso %u a su CPU reservada", pid);
         return false;
     }
@@ -760,10 +754,13 @@ void intentar_desalojo_por_prioridad(t_proceso* recien_llegado) {
             cpu->interrupcion_pendiente = true;
             cpu->desalojo_prioridad_pendiente = true;
 
-            pthread_mutex_lock(&cpu->mutex_envio);//mutex
-            t_msg_tipo interrupcion = MSG_INTERRUPCION;
-            send(cpu->fd, &interrupcion, sizeof(t_msg_tipo), 0);
-            pthread_mutex_unlock(&cpu->mutex_envio);
+            bool enviado = enviar_mensaje_cpu_bajo_mutex_cpus(cpu, MSG_INTERRUPCION, NULL, 0);
+
+            if (!enviado) {
+                log_error(logger, "No se pudo interrumpir a la CPU %u por prioridad", cpu->id);
+                cpu->interrupcion_pendiente = false;
+                cpu->desalojo_prioridad_pendiente = false;
+            }
             break;
         }
     }
@@ -943,15 +940,13 @@ void* hilo_timer_quantum(void* arg) {
 
         cpu->interrupcion_pendiente = true;
 
-        pthread_mutex_lock(&cpu->mutex_envio);
-        t_msg_tipo interrupcion = MSG_INTERRUPCION;
-        ssize_t enviados = send(cpu->fd, &interrupcion, sizeof(t_msg_tipo), 0);
-        pthread_mutex_unlock(&cpu->mutex_envio);
+        bool enviado = enviar_mensaje_cpu_bajo_mutex_cpus(cpu, MSG_INTERRUPCION, NULL, 0);
 
-        if (enviados != (ssize_t) sizeof(t_msg_tipo)) {
+        if (!enviado) {
             log_error(logger, "No se pudo enviar la interrupcion por fin de quantum del proceso %u a la CPU %u", datos.pid, cpu->id);
             cpu->interrupcion_pendiente = false;
         }
+
         break;
     }
 
