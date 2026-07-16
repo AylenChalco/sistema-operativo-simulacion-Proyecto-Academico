@@ -49,6 +49,19 @@ bool evento_memoria_pendiente = false;   //
 static t_algoritmo algoritmo_activo;
 static int         quantum_ms;
 
+typedef struct {
+    uint32_t pid;
+    int fd_cpu;
+    uint64_t generacion_ejecucion;
+} t_timer_quantum_args;
+
+static void iniciar_timer_quantum(
+    uint32_t pid,
+    uint32_t prioridad,
+    int fd_cpu,
+    uint64_t generacion_ejecucion
+);
+
 // para las colas del cmn
 t_algoritmo* algoritmos_por_cola = NULL;
 int          cantidad_colas = 0;
@@ -313,9 +326,15 @@ void* hilo_corto_plazo(void* arg) {
         proceso->fd_cpu = cpu->fd;
         pthread_mutex_unlock(&mutex_cpus);
 
-        // Cambiar estado y agregar a lista_exec
+        // Cambiar estado y registrar una nueva ejecución del proceso
         proceso_transicion(proceso, EXEC);
         pthread_mutex_lock(&mutex_exec);
+        proceso->generacion_ejecucion++;
+
+        uint32_t pid_despachado = proceso->pid;
+        uint32_t prioridad_despachada = proceso->prioridad;
+        int fd_cpu_despachada = proceso->fd_cpu;
+        uint64_t generacion_despachada = proceso->generacion_ejecucion;
         list_add(lista_exec, proceso);
         pthread_mutex_unlock(&mutex_exec);
 
@@ -323,17 +342,12 @@ void* hilo_corto_plazo(void* arg) {
         pthread_mutex_lock(&cpu->mutex_envio); //mutex
         t_msg_tipo op = MSG_SYSCALL_KERNEL;
         send(cpu->fd, &op, sizeof(t_msg_tipo), 0);
-        send(cpu->fd, &proceso->pid, sizeof(uint32_t), 0);
+        send(cpu->fd, &pid_despachado, sizeof(uint32_t), 0);
         pthread_mutex_unlock(&cpu->mutex_envio);
 
         pthread_mutex_unlock(&mutex_compactacion);
 
-        // Lanzar timer de quantum solo si la cola del proceso usa RR
-        if (cola_usa_quantum(proceso->prioridad)) {
-            pthread_t hilo;
-            pthread_create(&hilo, NULL, hilo_timer_quantum, proceso);
-            pthread_detach(hilo);
-        }
+        iniciar_timer_quantum(pid_despachado, prioridad_despachada, fd_cpu_despachada, generacion_despachada);
     }
     return NULL;
 }
@@ -555,13 +569,25 @@ void reencolar_proceso_despues_de_syscall(t_proceso* proceso) {
 }
 
 void continuar_en_misma_cpu(t_proceso* proceso) {
-    // Si se bloqueó (mutex_lock con el mutex tomado) no redespachamos.
+    // Si se bloqueó, no se vuelve a despachar
     if (proceso->estado != EXEC) return;
 
-    //proceso vuelve a la misma cpu
+    pthread_mutex_lock(&mutex_exec);
+
+    proceso->generacion_ejecucion++;
+
+    uint32_t pid = proceso->pid;
+    uint32_t prioridad = proceso->prioridad;
+    int fd_cpu = proceso->fd_cpu;
+    uint64_t generacion = proceso->generacion_ejecucion;
+
+    pthread_mutex_unlock(&mutex_exec);
+
     t_msg_tipo op = MSG_SYSCALL_KERNEL;
-    send(proceso->fd_cpu, &op, sizeof(t_msg_tipo), 0);
-    send(proceso->fd_cpu, &proceso->pid, sizeof(uint32_t), 0);
+    send(fd_cpu, &op, sizeof(t_msg_tipo), 0);
+    send(fd_cpu, &pid, sizeof(uint32_t), 0);
+
+    iniciar_timer_quantum(pid, prioridad, fd_cpu, generacion);
 }
 
 void bloquear_proceso_por_memoria(t_proceso* proceso) {
@@ -641,19 +667,27 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
     proceso_transicion(proceso, EXEC);
 
     pthread_mutex_lock(&mutex_exec);
+    proceso->generacion_ejecucion++;
+
+    uint32_t pid = proceso->pid;
+    uint32_t prioridad = proceso->prioridad;
+    uint64_t generacion = proceso->generacion_ejecucion;
+
     list_add(lista_exec, proceso);
     pthread_mutex_unlock(&mutex_exec);
 
     pthread_mutex_lock(&cpu_conectada_correspondiente->mutex_envio);
     t_msg_tipo mensaje = MSG_SYSCALL_KERNEL;
     ssize_t bytes_mensaje = send(fd_cpu_reservada, &mensaje, sizeof(t_msg_tipo), 0);
-    ssize_t bytes_pid = send(fd_cpu_reservada, &proceso->pid, sizeof(uint32_t), 0);
+    ssize_t bytes_pid = send(fd_cpu_reservada, &pid, sizeof(uint32_t), 0);
     pthread_mutex_unlock(&cpu_conectada_correspondiente->mutex_envio);
 
     if (bytes_mensaje != (ssize_t) sizeof(t_msg_tipo) || bytes_pid != (ssize_t) sizeof(uint32_t)) {
-        log_error(logger, "No se pudo devolver el proceso %u a su CPU reservada", proceso->pid);
+        log_error(logger, "No se pudo devolver el proceso %u a su CPU reservada", pid);
         return false;
     }
+
+    iniciar_timer_quantum(pid, prioridad, fd_cpu_reservada, generacion);
 
     return true;
 }
@@ -741,6 +775,7 @@ t_proceso* proceso_crear(uint32_t prioridad, char* path) {
     p->pid       = pid;
     p->prioridad = prioridad;
     p->prioridad_original = prioridad;
+    p->generacion_ejecucion = 0;
     p->estado    = NEW;
     p->fd_cpu    = -1;
     p->path      = strdup(path);
@@ -813,46 +848,86 @@ void finalizar_proceso(uint32_t pid, char* motivo) {
     free(proceso);
 }
 
-void* hilo_timer_quantum(void* arg) {
-    t_proceso* proceso = (t_proceso*) arg;
-    uint32_t   pid_inicial = proceso->pid;
-    int        fd_cpu_inicial = proceso->fd_cpu;
+static void iniciar_timer_quantum(uint32_t pid, uint32_t prioridad, int fd_cpu, uint64_t generacion_ejecucion) {
+    // Solo las colas RR necesitan timer de quantum
+    if (!cola_usa_quantum(prioridad)) return;
 
+    t_timer_quantum_args* args = malloc(sizeof(t_timer_quantum_args));
+
+    if (args == NULL) {
+        log_error(logger, "No se pudo reservar memoria para el timer de quantum del proceso %u", pid);
+        return;
+    }
+
+    args->pid = pid;
+    args->fd_cpu = fd_cpu;
+    args->generacion_ejecucion = generacion_ejecucion;
+
+    pthread_t hilo;
+
+    int resultado = pthread_create(&hilo, NULL, hilo_timer_quantum, args);
+
+    if (resultado != 0) {
+        log_error(logger, "No se pudo crear el timer de quantum del proceso %u", pid);
+        free(args);
+        return;
+    }
+
+    pthread_detach(hilo);
+}
+
+void* hilo_timer_quantum(void* arg) {
+    t_timer_quantum_args datos = *(t_timer_quantum_args*) arg;
+    free(arg);
     usleep(quantum_ms * 1000);
 
-    // Verifica si el proceso sigue ejecutándose en la misma CPU
+    // Se verifica que el proceso continúe en la misma ejecución para la cual fue creado este timer
     pthread_mutex_lock(&mutex_exec);
-    bool sigue_ejecutando = proceso->estado == EXEC && proceso->fd_cpu == fd_cpu_inicial;
-    pthread_mutex_unlock(&mutex_exec);
 
-    if (!sigue_ejecutando) return NULL; //El proceso pudo haber terminado, ejecutado una syscall o sido desalojado antes de que finalizara el quantum.
+    bool misma_ejecucion = false;
+
+    for (int i = 0; i < list_size(lista_exec); i++) {
+        t_proceso* proceso = list_get(lista_exec, i);
+
+        if (proceso->pid == datos.pid &&
+            proceso->estado == EXEC &&
+            proceso->fd_cpu == datos.fd_cpu &&
+            proceso->generacion_ejecucion == datos.generacion_ejecucion
+        ) {
+            misma_ejecucion = true;
+            break;
+        }
+    }
+
+    if (!misma_ejecucion) {
+        pthread_mutex_unlock(&mutex_exec);
+        return NULL;
+    }
 
     pthread_mutex_lock(&mutex_cpus);
 
     for (int i = 0; i < list_size(cpus_conectadas); i++) {
         t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
 
-        if (cpu->fd != fd_cpu_inicial || !cpu->ocupada) continue;
-
+        if (cpu->fd != datos.fd_cpu || !cpu->ocupada) continue;
         if (cpu->interrupcion_pendiente) break;
 
         cpu->interrupcion_pendiente = true;
 
-        pthread_mutex_lock(&cpu->mutex_envio);//mutex
+        pthread_mutex_lock(&cpu->mutex_envio);
         t_msg_tipo interrupcion = MSG_INTERRUPCION;
         ssize_t enviados = send(cpu->fd, &interrupcion, sizeof(t_msg_tipo), 0);
         pthread_mutex_unlock(&cpu->mutex_envio);
 
         if (enviados != (ssize_t) sizeof(t_msg_tipo)) {
-            log_error(logger, "No se pudo enviar la interrupcion por fin de quantum del proceso %u a la CPU %u", pid_inicial, cpu->id);
-            
+            log_error(logger, "No se pudo enviar la interrupcion por fin de quantum del proceso %u a la CPU %u", datos.pid, cpu->id);
             cpu->interrupcion_pendiente = false;
         }
-
         break;
     }
 
     pthread_mutex_unlock(&mutex_cpus);
+    pthread_mutex_unlock(&mutex_exec);
 
     return NULL;
 }

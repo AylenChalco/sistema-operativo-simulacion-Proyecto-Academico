@@ -198,12 +198,8 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                 //paquete_destroy(paquete);
                 free(path);
 
-                if (padre != NULL) {
-                    t_msg_tipo op = MSG_SYSCALL_KERNEL;
-                    send(fd_cliente, &op, sizeof(t_msg_tipo), 0);
-                    send(fd_cliente, &padre->pid, sizeof(uint32_t), 0);
-                }
-
+                if (padre != NULL) continuar_en_misma_cpu(padre);
+                
                 break;
             }
 
