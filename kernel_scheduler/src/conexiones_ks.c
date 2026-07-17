@@ -99,16 +99,12 @@ void* atender_conexion(void* arg) {
         return NULL;
     }
 
-    int* fd_guardado = malloc(sizeof(int));
-    *fd_guardado = fd_cliente;
-
     switch (tipo) {
         case MSG_HANDSHAKE_CPU:{
             t_msg_tipo respuesta = MSG_OK;
             if (enviar_confirmacion(fd_cliente, respuesta, logger) < 0) {
                 log_warning(logger, "No se pudo responder handshake a CPU - FD: %d", fd_cliente);
                 close(fd_cliente);
-                free(fd_guardado);
                 return NULL;
             }
 
@@ -130,8 +126,6 @@ void* atender_conexion(void* arg) {
             list_add(cpus_conectadas, cpu);
             pthread_mutex_unlock(&mutex_cpus);
 
-            free(fd_guardado);  
-
             log_info(logger, "## CPU %d Conectada - FD: %d", id_cpu, fd_cliente);
 
             pthread_mutex_lock(&mutex_cond_cpu_libre);
@@ -147,7 +141,6 @@ void* atender_conexion(void* arg) {
             if (enviar_confirmacion(fd_cliente, respuesta, logger) < 0) {
                 log_warning(logger, "No se pudo responder handshake a IO - FD: %d", fd_cliente);
                 close(fd_cliente);
-                free(fd_guardado);
                 return NULL;
             }
 
@@ -167,7 +160,6 @@ void* atender_conexion(void* arg) {
             log_warning(logger, "Conexion desconocida - FD: %d", fd_cliente);
             enviar_confirmacion(fd_cliente, MSG_RECHAZADO, logger);
             close(fd_cliente);
-            free(fd_guardado);
             return NULL;
     }
     return NULL;
