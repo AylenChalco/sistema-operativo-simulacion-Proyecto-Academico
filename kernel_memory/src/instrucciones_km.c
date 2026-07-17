@@ -20,6 +20,13 @@ pthread_mutex_t mutex_swap = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t* bitmap_swap = NULL;
 static uint32_t cantidad_bloques_swap = 0;
 
+static void liberar_segmentos_swap(t_list* segmentos_swap);
+
+static void revertir_des_suspension_parcial(
+    t_proceso_km* proceso,
+    t_list* huecos_para_rollback
+);
+
 void km_init() {
     lista_procesos_km = list_create();
     lista_huecos_libres = list_create();
@@ -135,6 +142,32 @@ static void unir_huecos_contiguos(void) {
                 break;
             }
         }
+    }
+}
+
+
+ //Revierte todos los segmentos restaurados durante un intento fallido 
+
+static void revertir_des_suspension_parcial(t_proceso_km* proceso, t_list* huecos_para_rollback) {
+    bool habia_segmentos_restaurados = list_size(huecos_para_rollback) > 0;
+
+    while (list_size(huecos_para_rollback) > 0) {
+        t_hueco_libre* hueco = list_remove(huecos_para_rollback, 0);
+        list_add(lista_huecos_libres, hueco);
+    }
+
+    list_destroy(huecos_para_rollback);
+
+    //mientras el proceso está suspendido la tabla estaba vacía, por lo que todos sus elementos pertenecen al intento actual
+    list_clean_and_destroy_elements(proceso->tabla_segmentos, free);
+    unir_huecos_contiguos();
+
+    if (habia_segmentos_restaurados) {
+        log_warning(
+            logger,
+            "## PID: %u - Se revirtió una des-suspensión incompleta",
+            proceso->pid
+        );
     }
 }
 
@@ -682,6 +715,16 @@ bool km_finalizar_proceso(uint32_t pid) {
 
     list_destroy(huecos_nuevos);
 
+    //Si el proceso termina mientras está suspendido, sus bloques deben volver a quedar disponibles en SWAP
+    if (proceso->segmentos_en_swap != NULL) {
+        pthread_mutex_lock(&mutex_swap);
+
+        liberar_segmentos_swap(proceso->segmentos_en_swap);
+        proceso->segmentos_en_swap = NULL;
+
+        pthread_mutex_unlock(&mutex_swap);
+    }
+
     list_remove(lista_procesos_km, indice_proceso); // El proceso deja de formar parte de Kernel Memory
 
     list_destroy_and_destroy_elements(proceso->tabla_segmentos, free); // Se eliminan todos los segmentos del proceso
@@ -1009,25 +1052,32 @@ bool km_escribir_datos(uint32_t pid, uint32_t direccion_logica, uint32_t tamanio
 
 // Inicializo el bitmap del SWAP cuando se conecta
 void km_registrar_swap(int fd, uint32_t block_sz, uint32_t file_sz) {
-
-    if (block_sz == 0 || file_sz == 0 || file_sz % block_sz != 0) {
+    if (fd < 0 || block_sz == 0 || file_sz == 0 || file_sz % block_sz != 0) {
         log_error(logger, "[SWAP] Configuración inválida - Block: %u - File: %u", block_sz, file_sz);
+        return;
+    }
+
+    uint32_t cantidad_bloques = file_sz / block_sz;
+    uint8_t* nuevo_bitmap = calloc(cantidad_bloques, sizeof(uint8_t));
+
+    if (nuevo_bitmap == NULL) {
+        log_error(logger, "[SWAP] No se pudo crear el bitmap de bloques");
+        return;
     }
 
     pthread_mutex_lock(&mutex_swap);
+
+    free(bitmap_swap);
+
     fd_swap = fd;
     swap_block_size = block_sz;
     swap_file_size = file_sz;
-    cantidad_bloques_swap = file_sz / block_sz;
-    bitmap_swap = calloc(cantidad_bloques_swap, sizeof(uint8_t));
-
-    if (block_sz == 0 || file_sz == 0 || file_sz % block_sz != 0) {
-        log_error(logger, "[SWAP] Configuración inválida - Block: %u - File: %u", block_sz, file_sz);
-    }
+    cantidad_bloques_swap = cantidad_bloques;
+    bitmap_swap = nuevo_bitmap;
 
     pthread_mutex_unlock(&mutex_swap);
-    log_info(logger, "## SWAP registrado - Bloques: %u - Tamaño bloque: %u", 
-             cantidad_bloques_swap, swap_block_size);
+
+    log_info(logger, "## SWAP registrado - Bloques: %u - Tamaño bloque: %u", cantidad_bloques_swap, swap_block_size);
 }
 
 // Busca un bloque libre en el SWAP y lo marca como ocupado
@@ -1041,106 +1091,264 @@ static int buscar_bloque_swap_libre() {
     return -1;
 }
 
+static uint32_t calcular_bloques_necesarios(uint32_t tamanio) {
+    return (tamanio + swap_block_size - 1) / swap_block_size;
+}
+
+static void liberar_bloques_segmento_swap(t_segmento_swap* segmento_swap) {
+    for (uint32_t i = 0; i < segmento_swap->cantidad_bloques; i++) {
+        bitmap_swap[segmento_swap->bloques_swap[i]] = 0;
+    }
+}
+
+static void destruir_segmento_swap(void* elemento) {
+    t_segmento_swap* segmento_swap = elemento;
+
+    if (segmento_swap == NULL) return;
+
+    free(segmento_swap->bloques_swap);
+    free(segmento_swap);
+}
+
+static void liberar_segmentos_swap(t_list* segmentos_swap) {
+    if (segmentos_swap == NULL) return;
+
+    for (int i = 0; i < list_size(segmentos_swap); i++) {
+        t_segmento_swap* segmento_swap = list_get(segmentos_swap, i);
+        liberar_bloques_segmento_swap(segmento_swap);
+    }
+
+    list_destroy_and_destroy_elements(segmentos_swap, destruir_segmento_swap);
+}
+
+static bool escribir_bloque_swap(uint32_t numero_bloque, const void* contenido) {
+    t_paquete* solicitud = paquete_create(MSG_MS_ESCRIBIR_DATOS);
+    buffer_add_uint32(solicitud->buffer, numero_bloque);
+    buffer_add(solicitud->buffer, (void*)contenido, swap_block_size);
+
+    paquete_enviar(solicitud, fd_swap);
+    paquete_destroy(solicitud);
+
+    t_paquete* respuesta = paquete_recibir(fd_swap);
+    bool escritura_correcta = respuesta != NULL && respuesta->codigo_operacion == MSG_OK;
+
+    if (respuesta != NULL) paquete_destroy(respuesta);
+
+    return escritura_correcta;
+}
+
+static bool leer_bloque_swap(uint32_t numero_bloque, void* destino) {
+    t_paquete* solicitud = paquete_create(MSG_MS_LEER_DATOS);
+    buffer_add_uint32(solicitud->buffer, numero_bloque);
+
+    paquete_enviar(solicitud, fd_swap);
+    paquete_destroy(solicitud);
+
+    t_paquete* respuesta = paquete_recibir(fd_swap);
+
+    if (respuesta == NULL || respuesta->codigo_operacion != MSG_OK ||
+        respuesta->buffer == NULL ||
+        respuesta->buffer->size - respuesta->buffer->offset < swap_block_size) {
+
+        if (respuesta != NULL) paquete_destroy(respuesta);
+        return false;
+    }
+
+    buffer_read(respuesta->buffer, destino, swap_block_size);
+    paquete_destroy(respuesta);
+
+    return true;
+}
+
 bool km_suspender_proceso(uint32_t pid) {
     pthread_mutex_lock(&mutex_procesos_km);
+    pthread_mutex_lock(&mutex_memoria_usuario);
+    pthread_mutex_lock(&mutex_swap);
 
     t_proceso_km* proceso = buscar_proceso(pid);
+
     if (proceso == NULL) {
+        pthread_mutex_unlock(&mutex_swap);
+        pthread_mutex_unlock(&mutex_memoria_usuario);
         pthread_mutex_unlock(&mutex_procesos_km);
+
         log_error(logger, "## PID: %u - No existe el proceso a suspender", pid);
         return false;
     }
 
     if (proceso->segmentos_en_swap != NULL) {
+        pthread_mutex_unlock(&mutex_swap);
+        pthread_mutex_unlock(&mutex_memoria_usuario);
         pthread_mutex_unlock(&mutex_procesos_km);
+
         log_warning(logger, "[SWAP] PID: %u - Ya estaba suspendido, se ignora el pedido duplicado", pid);
-        return false; //Por ahora solo es un log, deberia implementarlo si correponde
+        return false;
     }
 
-    // Para cada segmento: leer contenido, mandarlo al SWAP, liberar memoria física
+    if (fd_swap < 0 || bitmap_swap == NULL || swap_block_size == 0) {
+        pthread_mutex_unlock(&mutex_swap);
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+
+        log_error(logger, "## PID: %u - SWAP no está disponible", pid);
+        return false;
+    }
+
+    // Para cada segmento: leer contenido, mandarlo al SWAP y preparar la liberación de memoria física
     t_list* segmentos_swap = list_create();
+    t_list* huecos_liberados = list_create();
+    t_list* tabla_segmentos_vacia = list_create();
 
-    pthread_mutex_lock(&mutex_swap);
+    if (segmentos_swap == NULL || huecos_liberados == NULL || tabla_segmentos_vacia == NULL) {
+        if (segmentos_swap != NULL) list_destroy(segmentos_swap);
+        if (huecos_liberados != NULL) list_destroy(huecos_liberados);
+        if (tabla_segmentos_vacia != NULL) list_destroy(tabla_segmentos_vacia);
 
-    for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
-        t_segmento* segmento = list_get(proceso->tabla_segmentos, i);
+        pthread_mutex_unlock(&mutex_swap);
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
 
-        // Calcular cuántos bloques necesita este segmento
-        uint32_t bloques_necesarios = (segmento->limite + swap_block_size - 1) / swap_block_size;
-        
-        // Por ahora usamos 1 bloque por segmento (el enunciado dice que un bloque no puede
-        // tener datos de 2 segmentos distintos, pero un segmento puede ocupar varios bloques)
-        // Para simplificar, asumimos SEGMENT_MAX_SIZE <= BLOCK_SIZE
-        int nro_bloque = buscar_bloque_swap_libre();
-        if (nro_bloque < 0) {
-            pthread_mutex_unlock(&mutex_swap);
-            pthread_mutex_unlock(&mutex_procesos_km);
-            log_error(logger, "## PID: %u - No hay bloques libres en SWAP", pid);
-            list_destroy_and_destroy_elements(segmentos_swap, free);
-            return false;
-        }
-
-        // Leer el contenido del segmento desde los Memory Sticks
-        void* contenido = calloc(1, swap_block_size);
-        km_leer_fisica(segmento->base, segmento->limite, contenido);
-
-        // Mandar al SWAP: [nro_bloque (uint32) | contenido (block_size bytes)]
-        t_paquete* p = paquete_create(MSG_MS_ESCRIBIR_DATOS);
-        buffer_add_uint32(p->buffer, (uint32_t)nro_bloque);
-        buffer_add(p->buffer, contenido, swap_block_size);
-        log_info(logger, "[SWAP] PID: %u - Enviando segmento %u a bloque %d - FD SWAP: %d", pid, segmento->id, nro_bloque, fd_swap);
-
-        paquete_enviar(p, fd_swap);
-        paquete_destroy(p);
-        free(contenido);
-
-        // Esperar confirmación del SWAP
-        t_paquete* respuesta = paquete_recibir(fd_swap);
-        if (respuesta == NULL) {
-            log_error(logger, "[SWAP] PID: %u - SWAP no respondió (o se desconectó) al escribir bloque %d", pid, nro_bloque);
-            }
-        bool ok = respuesta && respuesta->codigo_operacion == MSG_OK;
-        if (respuesta) paquete_destroy(respuesta);
-
-        if (!ok) {
-            pthread_mutex_unlock(&mutex_swap);
-            pthread_mutex_unlock(&mutex_procesos_km);
-            log_error(logger, "## PID: %u - Error escribiendo segmento %u en SWAP bloque %d",
-                      pid, segmento->id, nro_bloque);
-            list_destroy_and_destroy_elements(segmentos_swap, free);
-            return false;
-        }
-
-        // Guardar referencia del segmento en SWAP
-        t_segmento_swap* ss = malloc(sizeof(t_segmento_swap));
-        ss->id_segmento = segmento->id;
-        ss->bloque_swap = (uint32_t)nro_bloque;
-        ss->tamanio = segmento->limite;
-        list_add(segmentos_swap, ss);
-
-        log_info(logger, "## PID: %u - Segmento %u movido a SWAP bloque %d",
-                 pid, segmento->id, nro_bloque);
+        log_error(logger, "## PID: %u - No se pudieron crear las estructuras para la suspensión", pid);
+        return false;
     }
 
-    pthread_mutex_unlock(&mutex_swap);
-
-    // Liberar la memoria física de todos los segmentos
-    pthread_mutex_lock(&mutex_memoria_usuario);
     for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
         t_segmento* segmento = list_get(proceso->tabla_segmentos, i);
+
+        t_segmento_swap* segmento_swap = calloc(1, sizeof(t_segmento_swap));
         t_hueco_libre* hueco = malloc(sizeof(t_hueco_libre));
+
+        if (segmento_swap == NULL || hueco == NULL) {
+            free(segmento_swap);
+            free(hueco);
+
+            liberar_segmentos_swap(segmentos_swap);
+            list_destroy_and_destroy_elements(huecos_liberados, free);
+            list_destroy(tabla_segmentos_vacia);
+
+            pthread_mutex_unlock(&mutex_swap);
+            pthread_mutex_unlock(&mutex_memoria_usuario);
+            pthread_mutex_unlock(&mutex_procesos_km);
+
+            log_error(logger, "## PID: %u - No se pudo reservar memoria para suspender el proceso", pid);
+            return false;
+        }
+
+        segmento_swap->id_segmento = segmento->id;
+        segmento_swap->tamanio = segmento->limite;
+
+        uint32_t bloques_necesarios = calcular_bloques_necesarios(segmento->limite);
+
+        segmento_swap->bloques_swap = malloc(bloques_necesarios * sizeof(uint32_t));
+
+        if (segmento_swap->bloques_swap == NULL) {
+            free(hueco);
+            destruir_segmento_swap(segmento_swap);
+
+            liberar_segmentos_swap(segmentos_swap);
+            list_destroy_and_destroy_elements(huecos_liberados, free);
+            list_destroy(tabla_segmentos_vacia);
+
+            pthread_mutex_unlock(&mutex_swap);
+            pthread_mutex_unlock(&mutex_memoria_usuario);
+            pthread_mutex_unlock(&mutex_procesos_km);
+
+            log_error(logger, "## PID: %u - No se pudo guardar la lista de bloques del segmento %u", pid, segmento->id);
+            return false;
+        }
+
+        segmento_swap->cantidad_bloques = 0; //indica cuántos bloques deben liberarse si ocurre un error durante la copia
+
+        uint32_t bytes_copiados = 0;
+        bool segmento_guardado = true;
+
+        for (uint32_t j = 0; j < bloques_necesarios; j++) {
+            int nro_bloque = buscar_bloque_swap_libre();
+
+            if (nro_bloque < 0) {
+                log_error(logger, "## PID: %u - No hay bloques libres en SWAP", pid);
+                segmento_guardado = false;
+                break;
+            }
+
+            segmento_swap->bloques_swap[j] = (uint32_t)nro_bloque;
+            segmento_swap->cantidad_bloques++;
+
+            void* contenido_bloque = calloc(1, swap_block_size);
+
+            if (contenido_bloque == NULL) {
+                segmento_guardado = false;
+                break;
+            }
+
+            uint32_t bytes_pendientes = segmento->limite - bytes_copiados;
+            uint32_t bytes_del_bloque = bytes_pendientes < swap_block_size ? bytes_pendientes : swap_block_size;
+
+            // Leer desde los Memory Sticks únicamente la parte correspondiente a este bloque
+            bool lectura_correcta = km_leer_fisica(segmento->base + bytes_copiados, bytes_del_bloque, contenido_bloque);
+
+            bool escritura_correcta = lectura_correcta && escribir_bloque_swap((uint32_t)nro_bloque, contenido_bloque);
+
+            free(contenido_bloque);
+
+            if (!escritura_correcta) {
+                log_error(logger, "## PID: %u - Error escribiendo segmento %u en SWAP bloque %d", pid, segmento->id, nro_bloque);
+                segmento_guardado = false;
+                break;
+            }
+
+            log_info(logger,
+                     "[SWAP] PID: %u - Segmento %u - Bloque %u/%u guardado en bloque SWAP %d",
+                     pid, segmento->id, j + 1, bloques_necesarios, nro_bloque);
+
+            bytes_copiados += bytes_del_bloque;
+        }
+
+        if (!segmento_guardado) {
+            liberar_bloques_segmento_swap(segmento_swap);
+            destruir_segmento_swap(segmento_swap);
+            free(hueco);
+
+            liberar_segmentos_swap(segmentos_swap);
+            list_destroy_and_destroy_elements(huecos_liberados, free);
+            list_destroy(tabla_segmentos_vacia);
+
+            pthread_mutex_unlock(&mutex_swap);
+            pthread_mutex_unlock(&mutex_memoria_usuario);
+            pthread_mutex_unlock(&mutex_procesos_km);
+
+            log_error(logger, "## PID: %u - No se pudo completar la suspensión", pid);
+            return false;
+        }
+
+        // Guarda la referencia del segmento y de todos sus bloques en SWAP
+        list_add(segmentos_swap, segmento_swap);
+
+        //El hueco se prepara después de copiar completamente el segmento.
+        //Se incorpora a la memoria libre al finalizar el proceso
         hueco->base = segmento->base;
         hueco->tamanio = segmento->limite;
+        list_add(huecos_liberados, hueco);
+
+        log_info(logger, "## PID: %u - Segmento %u movido a SWAP en %u bloques", pid, segmento->id, segmento_swap->cantidad_bloques);
+    }
+
+    // Liberar la memoria física de todos los segmentos que fueron copiados correctamente
+    while (list_size(huecos_liberados) > 0) {
+        t_hueco_libre* hueco = list_remove(huecos_liberados, 0);
         list_add(lista_huecos_libres, hueco);
     }
-    unir_huecos_contiguos();
-    pthread_mutex_unlock(&mutex_memoria_usuario);
 
-    // Reemplazar tabla de segmentos por lista de segmentos en SWAP
+    list_destroy(huecos_liberados);
+    unir_huecos_contiguos();
+
+    // Reemplazar la tabla de segmentos por una tabla vacía
     list_destroy_and_destroy_elements(proceso->tabla_segmentos, free);
-    proceso->tabla_segmentos = list_create(); // queda vacía
+    proceso->tabla_segmentos = tabla_segmentos_vacia;
     proceso->segmentos_en_swap = segmentos_swap;
 
+    pthread_mutex_unlock(&mutex_swap);
+    pthread_mutex_unlock(&mutex_memoria_usuario);
     pthread_mutex_unlock(&mutex_procesos_km);
 
     log_info(logger, "## PID: %u - Proceso Suspendido", pid);
@@ -1150,88 +1358,195 @@ bool km_suspender_proceso(uint32_t pid) {
 bool km_des_suspender_proceso(uint32_t pid) {
     pthread_mutex_lock(&mutex_procesos_km);
     pthread_mutex_lock(&mutex_memoria_usuario);
+    pthread_mutex_lock(&mutex_swap);
 
     t_proceso_km* proceso = buscar_proceso(pid);
+
     if (proceso == NULL || proceso->segmentos_en_swap == NULL) {
+        pthread_mutex_unlock(&mutex_swap);
         pthread_mutex_unlock(&mutex_memoria_usuario);
         pthread_mutex_unlock(&mutex_procesos_km);
+
         log_error(logger, "## PID: %u - No existe el proceso o no está suspendido", pid);
         return false;
     }
 
-    pthread_mutex_lock(&mutex_swap);
+    if (fd_swap < 0 || bitmap_swap == NULL || swap_block_size == 0) {
+        pthread_mutex_unlock(&mutex_swap);
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+
+        log_error(logger, "## PID: %u - SWAP no está disponible", pid);
+        return false;
+    }
+
+    t_list* huecos_para_rollback = list_create();
+
+    if (huecos_para_rollback == NULL) {
+        pthread_mutex_unlock(&mutex_swap);
+        pthread_mutex_unlock(&mutex_memoria_usuario);
+        pthread_mutex_unlock(&mutex_procesos_km);
+
+        log_error(logger, "## PID: %u - No se pudo preparar la des-suspensión", pid);
+        return false;
+    }
 
     for (int i = 0; i < list_size(proceso->segmentos_en_swap); i++) {
-        t_segmento_swap* ss = list_get(proceso->segmentos_en_swap, i);
+        t_segmento_swap* segmento_swap = list_get(proceso->segmentos_en_swap, i);
 
-        // Buscar hueco en memoria para este segmento
-        _match_pid = pid; // reutilizamos la variable auxiliar
-        int indice_hueco = buscar_indice_hueco(ss->tamanio);
+        // Buscar un hueco según BEST o WORST para restaurar este segmento
+        int indice_hueco = buscar_indice_hueco(segmento_swap->tamanio);
+
         if (indice_hueco < 0) {
+            revertir_des_suspension_parcial(proceso, huecos_para_rollback);
+
             pthread_mutex_unlock(&mutex_swap);
             pthread_mutex_unlock(&mutex_memoria_usuario);
             pthread_mutex_unlock(&mutex_procesos_km);
-            log_error(logger, "## PID: %u - No hay espacio para des-suspender", pid);
+
+            log_warning(logger, "## PID: %u - Des-suspensión postergada por falta de espacio", pid);
             return false;
         }
 
         t_hueco_libre* hueco = list_get(lista_huecos_libres, indice_hueco);
         uint32_t base_nueva = hueco->base;
 
-        // Leer del SWAP
-        t_paquete* p = paquete_create(MSG_MS_LEER_DATOS);
-        buffer_add_uint32(p->buffer, ss->bloque_swap);
-        log_info(logger, "[SWAP] PID: %u - Solicitando lectura del bloque %u", pid, ss->bloque_swap);
-        paquete_enviar(p, fd_swap);
-        paquete_destroy(p);
+        // Reconstruir el contenido original del segmento con todos sus bloques
+        void* contenido_segmento = malloc(segmento_swap->tamanio);
 
-        t_paquete* respuesta = paquete_recibir(fd_swap);
-        if (respuesta == NULL || respuesta->codigo_operacion != MSG_OK) {
-            if (respuesta) paquete_destroy(respuesta);
+        if (contenido_segmento == NULL) {
+            revertir_des_suspension_parcial(proceso, huecos_para_rollback);
+
             pthread_mutex_unlock(&mutex_swap);
             pthread_mutex_unlock(&mutex_memoria_usuario);
             pthread_mutex_unlock(&mutex_procesos_km);
-            log_error(logger, "## PID: %u - Error leyendo bloque %u del SWAP",
-                      pid, ss->bloque_swap);
+
+            log_error(logger, "## PID: %u - No se pudo reservar memoria para restaurar el segmento %u", pid, segmento_swap->id_segmento);
             return false;
         }
 
-        void* contenido = malloc(ss->tamanio);
-        buffer_read(respuesta->buffer, contenido, ss->tamanio);
-        paquete_destroy(respuesta);
+        uint32_t bytes_restaurados = 0;
+        bool segmento_restaurado = true;
 
-        // Escribir en memoria física
-        km_escribir_fisica(base_nueva, ss->tamanio, contenido);
-        free(contenido);
+        for (uint32_t j = 0; j < segmento_swap->cantidad_bloques; j++) {
+            void* contenido_bloque = malloc(swap_block_size);
 
-        // Liberar el bloque del SWAP
-        bitmap_swap[ss->bloque_swap] = 0;
+            if (contenido_bloque == NULL) {
+                segmento_restaurado = false;
+                break;
+            }
 
-        // Actualizar el hueco
-        hueco->base += ss->tamanio;
-        hueco->tamanio -= ss->tamanio;
+            uint32_t nro_bloque = segmento_swap->bloques_swap[j];
+
+            log_info(logger, "[SWAP] PID: %u - Solicitando lectura del bloque %u", pid, nro_bloque);
+
+            bool lectura_correcta =
+                leer_bloque_swap(nro_bloque, contenido_bloque);
+
+            if (!lectura_correcta) {
+                free(contenido_bloque);
+                segmento_restaurado = false;
+                break;
+            }
+
+            uint32_t bytes_pendientes = segmento_swap->tamanio - bytes_restaurados;
+
+            uint32_t bytes_del_bloque = bytes_pendientes < swap_block_size ? bytes_pendientes : swap_block_size;
+
+            // Del último bloque se copian solamente los bytes que pertenecen al segmento
+            memcpy((char*)contenido_segmento + bytes_restaurados, contenido_bloque, bytes_del_bloque);
+
+            free(contenido_bloque);
+
+            log_info(
+                logger, "[SWAP] PID: %u - Segmento %u - Bloque %u/%u leído desde bloque SWAP %u", pid,
+                segmento_swap->id_segmento, j + 1, segmento_swap->cantidad_bloques, nro_bloque);
+
+            bytes_restaurados += bytes_del_bloque;
+        }
+
+        if (!segmento_restaurado) {
+            free(contenido_segmento);
+            revertir_des_suspension_parcial(proceso, huecos_para_rollback);
+
+            pthread_mutex_unlock(&mutex_swap);
+            pthread_mutex_unlock(&mutex_memoria_usuario);
+            pthread_mutex_unlock(&mutex_procesos_km);
+
+            log_error(logger, "## PID: %u - Error leyendo el segmento %u desde SWAP", pid, segmento_swap->id_segmento);
+            return false;
+        }
+
+        
+        //Estas estructuras se reservan antes de modificar los huecos, así siempre es posible revertir el intento.
+        t_segmento* segmento = malloc(sizeof(t_segmento));
+        t_hueco_libre* hueco_rollback = malloc(sizeof(t_hueco_libre));
+
+        if (segmento == NULL || hueco_rollback == NULL) {
+            free(segmento);
+            free(hueco_rollback);
+            free(contenido_segmento);
+
+            revertir_des_suspension_parcial(proceso, huecos_para_rollback);
+
+            pthread_mutex_unlock(&mutex_swap);
+            pthread_mutex_unlock(&mutex_memoria_usuario);
+            pthread_mutex_unlock(&mutex_procesos_km);
+
+            log_error(logger, "## PID: %u - No se pudieron crear las estructuras del segmento %u", pid, segmento_swap->id_segmento);
+            return false;
+        }
+
+        if (!km_escribir_fisica(base_nueva, segmento_swap->tamanio, contenido_segmento)) {
+
+            free(segmento);
+            free(hueco_rollback);
+            free(contenido_segmento);
+
+            revertir_des_suspension_parcial(proceso, huecos_para_rollback);
+
+            pthread_mutex_unlock(&mutex_swap);
+            pthread_mutex_unlock(&mutex_memoria_usuario);
+            pthread_mutex_unlock(&mutex_procesos_km);
+
+            log_error(logger, "## PID: %u - Error restaurando el segmento %u desde SWAP", pid, segmento_swap->id_segmento);
+            return false;
+        }
+
+        free(contenido_segmento);
+
+        // Registrar la región ocupada para poder devolverla a la lista de huecos si otro segmento falla posteriormente
+        hueco_rollback->base = base_nueva;
+        hueco_rollback->tamanio = segmento_swap->tamanio;
+        list_add(huecos_para_rollback, hueco_rollback);
+
+        // Actualizar el hueco utilizado por el segmento
+        hueco->base += segmento_swap->tamanio;
+        hueco->tamanio -= segmento_swap->tamanio;
+
         if (hueco->tamanio == 0) {
             list_remove(lista_huecos_libres, indice_hueco);
             free(hueco);
         }
 
-        // Restaurar el segmento en la tabla
-        t_segmento* segmento = malloc(sizeof(t_segmento));
-        segmento->id = ss->id_segmento;
+        segmento->id = segmento_swap->id_segmento;
         segmento->base = base_nueva;
-        segmento->limite = ss->tamanio;
+        segmento->limite = segmento_swap->tamanio;
+
         list_add(proceso->tabla_segmentos, segmento);
 
-        log_info(logger, "## PID: %u - Segmento %u restaurado desde SWAP bloque %u",
-                 pid, ss->id_segmento, ss->bloque_swap);
+        log_info(logger, "## PID: %u - Segmento %u restaurado desde SWAP", pid, segmento_swap->id_segmento);
     }
 
-    pthread_mutex_unlock(&mutex_swap);
+    
+    // Todos los segmentos fueron restaurados. Los huecos de rollback ya no son necesarios porque la des-suspensión se confirma
+    list_destroy_and_destroy_elements(huecos_para_rollback, free);
 
-    // Limpiar la lista de segmentos en swap
-    list_destroy_and_destroy_elements(proceso->segmentos_en_swap, free);
+    // Los bloques se liberan únicamente después de restaurar correctamente todos los segmentos
+    liberar_segmentos_swap(proceso->segmentos_en_swap);
     proceso->segmentos_en_swap = NULL;
 
+    pthread_mutex_unlock(&mutex_swap);
     pthread_mutex_unlock(&mutex_memoria_usuario);
     pthread_mutex_unlock(&mutex_procesos_km);
 

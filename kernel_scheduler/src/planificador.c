@@ -370,19 +370,33 @@ void* hilo_mediano_plazo(void* arg) {
         }
         evento_memoria_pendiente = false;   // consumimos el evento
         pthread_mutex_unlock(&mutex_cond_memoria);
+        if (hay_mem_alloc_pendiente()) continue;
 
         pthread_mutex_lock(&mutex_susp_ready);
 
         // ordenar la lista de suspendidos por prioridad
         list_sort(lista_susp_ready, mas_prioritario_primero);
 
-        // recorrer ya ordenada y pedir des suspension de cada uno
+        // Recorrer la lista ordenada y solicitar una sola vez la des-suspensión de cada proceso
         for (int i = 0; i < list_size(lista_susp_ready); i++) {
             t_proceso* p = list_get(lista_susp_ready, i);
 
+            if (p->desuspension_en_curso) continue;
+
+            p->desuspension_en_curso = true;
+
             t_msg_tipo op = MSG_DES_SUSPENDER_PROCESO;
-            send(fd_kernel_memory, &op, sizeof(t_msg_tipo), 0);
-            send(fd_kernel_memory, &p->pid, sizeof(uint32_t), 0);
+            ssize_t bytes_op = send(fd_kernel_memory, &op, sizeof(t_msg_tipo), 0);
+            ssize_t bytes_pid = -1;
+
+            if (bytes_op == sizeof(t_msg_tipo)) {
+                bytes_pid = send(fd_kernel_memory, &p->pid, sizeof(uint32_t), 0);
+            }
+
+            if (bytes_op != sizeof(t_msg_tipo) || bytes_pid != sizeof(uint32_t)) {
+                p->desuspension_en_curso = false;
+                log_error(logger, "No se pudo solicitar la des-suspensión del PID %u", p->pid);
+            }
         }
 
         pthread_mutex_unlock(&mutex_susp_ready);
@@ -541,6 +555,7 @@ void des_suspender_a_ready(uint32_t pid) {
 
     if (proceso == NULL) return;   // por las dudas
 
+    proceso->desuspension_en_curso = false;
     proceso_transicion(proceso, READY); 
 
     pthread_mutex_lock(&mutex_ready);
@@ -625,6 +640,7 @@ void bloquear_proceso_por_memoria(t_proceso* proceso) {
     }
 
     int fd_cpu_reservada = proceso->fd_cpu;
+    proceso->fd_cpu_memoria = fd_cpu_reservada;
       
     //deja temporalmente la lista de EXEC mientras Kernel Memory resuelve MEM_ALLOC o MEM_FREE.
     pthread_mutex_lock(&mutex_exec);
@@ -683,6 +699,9 @@ bool reanudar_proceso_en_misma_cpu(t_proceso* proceso) {
         log_error(logger, "No se encontró la CPU reservada para el proceso %u", proceso->pid);
         return false;
     }
+
+    proceso->fd_cpu_memoria = -1;
+    proceso->mem_alloc_listo_para_reanudar = false;
 
     //Elimina el proceso de BLOCK, pero no lo envia a READY, porque READY permitiría que otra CPU tome el proceso.
     pthread_mutex_lock(&mutex_block);
@@ -792,6 +811,14 @@ void cambiar_prioridad(t_proceso* proceso, uint32_t nueva_prioridad) {
     pthread_mutex_unlock(&mutex_ready);
 }
 
+static void destruir_proceso(t_proceso* proceso) {
+    if (proceso == NULL) return;
+
+    free(proceso->contenido_stdin_pendiente);
+    free(proceso->path);
+    free(proceso);
+}
+
 // Crea un proceso nuevo en memoria
 t_proceso* proceso_crear(uint32_t prioridad, char* path) {
     pthread_mutex_lock(&mutex_pid);
@@ -810,6 +837,15 @@ t_proceso* proceso_crear(uint32_t prioridad, char* path) {
     p->io_pendiente = IO_PENDIENTE_NINGUNA;
     p->direccion_io = 0;
     p->tamanio_io = 0;
+    p->contenido_stdin_pendiente = NULL;
+    p->tamanio_stdin_pendiente = 0;
+    p->desuspension_en_curso = false;
+    p->mem_alloc_pendiente = false;
+    p->mem_alloc_solicitud_en_curso = false;
+    p->mem_alloc_id_segmento = 0;
+    p->mem_alloc_tamanio = 0;
+    p->fd_cpu_memoria = -1;
+    p->mem_alloc_listo_para_reanudar = false;
     return p;
 }
 
@@ -846,6 +882,24 @@ t_proceso* buscar_proceso_por_pid(uint32_t pid) {
     return NULL;
 }
 
+bool hay_mem_alloc_pendiente(void) {
+    bool hay_pedido = false;
+
+    pthread_mutex_lock(&mutex_block);
+
+    for (int i = 0; i < list_size(lista_block); i++) {
+        t_proceso* proceso = list_get(lista_block, i);
+
+        if (proceso->mem_alloc_pendiente) {
+            hay_pedido = true;
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_block);
+    return hay_pedido;
+}
+
 // planificador.c
 void finalizar_proceso(uint32_t pid, char* motivo) {
     t_proceso* proceso = buscar_proceso_por_pid(pid);
@@ -872,8 +926,7 @@ void finalizar_proceso(uint32_t pid, char* motivo) {
         liberar_cpu(fd_cpu_anterior);
     }
 
-    free(proceso->path);
-    free(proceso);
+    destruir_proceso(proceso);
 }
 
 static void iniciar_timer_quantum(uint32_t pid, uint32_t prioridad, int fd_cpu, uint64_t generacion_ejecucion) {
@@ -965,8 +1018,7 @@ void finalizar_todos_los_procesos() {
         t_proceso* p = list_remove(lista_exec, 0);
         proceso_transicion(p, EXIT_STATE);
         log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
-        free(p->path);
-        free(p);
+        destruir_proceso(p);
     }
     pthread_mutex_unlock(&mutex_exec);
 
@@ -979,8 +1031,7 @@ void finalizar_todos_los_procesos() {
                 t_proceso* p = queue_pop(cola);
                 proceso_transicion(p, EXIT_STATE);
                 log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
-                free(p->path);
-                free(p);
+                destruir_proceso(p);
             }
         }
     } else {
@@ -988,8 +1039,7 @@ void finalizar_todos_los_procesos() {
             t_proceso* p = queue_pop(cola_ready);
             proceso_transicion(p, EXIT_STATE);
             log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
-            free(p->path);
-            free(p);
+            destruir_proceso(p);
         }
     }
     pthread_mutex_unlock(&mutex_ready);
@@ -1000,8 +1050,7 @@ void finalizar_todos_los_procesos() {
         t_proceso* p = list_remove(lista_block, 0);
         proceso_transicion(p, EXIT_STATE);
         log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
-        free(p->path);
-        free(p);
+        destruir_proceso(p);;
     }
     pthread_mutex_unlock(&mutex_block);
 
@@ -1011,8 +1060,7 @@ void finalizar_todos_los_procesos() {
         t_proceso* p = list_remove(lista_susp_block, 0);
         proceso_transicion(p, EXIT_STATE);
         log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
-        free(p->path);
-        free(p);
+        destruir_proceso(p);
     }
     pthread_mutex_unlock(&mutex_susp_block);
 
@@ -1022,8 +1070,7 @@ void finalizar_todos_los_procesos() {
         t_proceso* p = list_remove(lista_susp_ready, 0);
         proceso_transicion(p, EXIT_STATE);
         log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
-        free(p->path);
-        free(p);
+        destruir_proceso(p);
     }
     pthread_mutex_unlock(&mutex_susp_ready);
 
@@ -1033,8 +1080,7 @@ void finalizar_todos_los_procesos() {
         t_proceso* p = queue_pop(cola_new);
         proceso_transicion(p, EXIT_STATE);
         log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", p->pid);
-        free(p->path);
-        free(p);
+        destruir_proceso(p);
     }
     pthread_mutex_unlock(&mutex_new);
 }

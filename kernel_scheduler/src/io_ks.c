@@ -252,6 +252,40 @@ void atender_io(int fd_cliente, t_io_tipo tipo) {
                         log_warning(logger, "STDIN devolvió %u bytes para el PID %u, pero se esperaban %u", tamanio, pid, proceso->tamanio_io);
                     }
 
+                    bool proceso_bloqueado = false;
+                    bool proceso_suspendido = false;
+
+                    /* La verificación se hace usando mutex_block para coordinarse con el timer de suspensión. 
+                     Si continúa en BLOCK, se invalida el timer porque la IO ya terminó y solo falta escribir en memoria.*/
+                    pthread_mutex_lock(&mutex_block);
+
+                    if (proceso->estado == BLOCK) {
+                        proceso->generacion_bloqueo++;
+                        proceso_bloqueado = true;
+                    } else if (proceso->estado == SUSP_BLOCK) {
+                        proceso_suspendido = true;
+                    }
+
+                    pthread_mutex_unlock(&mutex_block);
+
+                    if (proceso_suspendido) {
+                        free(proceso->contenido_stdin_pendiente);
+                        proceso->contenido_stdin_pendiente = contenido;
+                        proceso->tamanio_stdin_pendiente = tamanio;
+
+                        desbloquear_proceso(proceso);
+
+                        log_info(logger, "## (%u) finalizó STDIN y pasa a SUSP. READY con la escritura pendiente", pid);
+                        break;
+                    }
+
+                    if (!proceso_bloqueado) {
+                        log_warning(logger, "El PID %u terminó STDIN en un estado inesperado: %s",
+                                    pid, estado_to_string(proceso->estado));
+                        free(contenido);
+                        break;
+                    }
+
                     int resultado = solicitar_escritura_stdin_a_km(pid, proceso->direccion_io, tamanio, contenido);
 
                     free(contenido);
@@ -259,9 +293,8 @@ void atender_io(int fd_cliente, t_io_tipo tipo) {
                     if (resultado < 0) {
                         log_error(logger, "No se pudo solicitar a Kernel Memory la escritura de STDIN para el PID %u", pid);
                     }
-
-                    /* El proceso continúa en BLOCK. Se va a desbloquear
-                     cuando Kernel Memory confirme la escritura. */
+                    
+                    // El proceso continúa en BLOCK, se va a desbloquear cuando Kernel Memory confirme la escritura.
                     break;
                 }
                 // Para SLEEP y STDOUT, la operación termina cuando la IO envía MSG_IO_FIN.

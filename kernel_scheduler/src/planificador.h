@@ -43,6 +43,16 @@ typedef struct {
     t_tipo_io_pendiente io_pendiente;
     uint32_t direccion_io;
     uint32_t tamanio_io;
+    void* contenido_stdin_pendiente; // Datos devueltos por STDIN que todavía no pudieron escribirse porque el proceso estaba suspendido
+    uint32_t tamanio_stdin_pendiente;
+    bool desuspension_en_curso; // Evita solicitar varias veces la des-suspensión del mismo proceso
+    // MEM_ALLOC que debe reintentarse cuando Kernel Memory libere espacio
+    bool mem_alloc_pendiente;
+    bool mem_alloc_solicitud_en_curso;
+    uint32_t mem_alloc_id_segmento;
+    uint32_t mem_alloc_tamanio;
+    int fd_cpu_memoria;
+    bool mem_alloc_listo_para_reanudar;
 } t_proceso;
 
 // --- Compactación ---
@@ -101,6 +111,7 @@ void fin_compactacion();
 void iniciar_compactacion();
 t_proceso* proceso_crear(uint32_t prioridad, char *path);
 t_proceso* buscar_proceso_por_pid(uint32_t pid);
+bool hay_mem_alloc_pendiente(void);
 void finalizar_proceso(uint32_t pid, char* motivo);
 void* hilo_timer_quantum(void* arg);
 void finalizar_todos_los_procesos();
