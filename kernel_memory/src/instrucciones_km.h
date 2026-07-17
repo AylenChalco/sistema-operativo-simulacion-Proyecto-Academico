@@ -73,8 +73,9 @@ extern pthread_mutex_t mutex_swap;
 // Estructura para trackear en qué bloques de SWAP está cada segmento suspendido
 typedef struct {
     uint32_t id_segmento;
-    uint32_t bloque_swap;   // número de bloque donde está guardado
     uint32_t tamanio;
+    uint32_t cantidad_bloques;
+    uint32_t* bloques_swap;
 } t_segmento_swap;
 
 // Prototipos nuevos

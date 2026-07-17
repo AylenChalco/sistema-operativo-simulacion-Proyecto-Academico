@@ -14,6 +14,9 @@ pthread_mutex_t mutex_ios  = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t  cond_cpu_libre       = PTHREAD_COND_INITIALIZER;
 pthread_mutex_t mutex_cond_cpu_libre = PTHREAD_MUTEX_INITIALIZER;
 
+static void enviar_mem_alloc_guardado(t_proceso* proceso);
+static bool intentar_reanudar_mem_alloc(t_proceso* proceso);
+static bool intentar_reanudar_mem_alloc_en_cpu(int fd_cpu);
 
 static const char* io_tipo_to_string(t_io_tipo tipo) {
     switch (tipo) {
@@ -460,14 +463,13 @@ void atender_cpu(int fd_cliente, uint32_t id_cpu) {
                     break;
                 }
 
-                bloquear_proceso_por_memoria(proceso); //MEM_ALLOC debe conservar la CPU original por eso no uso bloquear_proceso()
+                proceso->mem_alloc_pendiente = true;
+                proceso->mem_alloc_solicitud_en_curso = true;
+                proceso->mem_alloc_id_segmento = id_seg;
+                proceso->mem_alloc_tamanio = tamano;
 
-                t_paquete* p_km = paquete_create(MSG_MEM_ALLOC);
-                buffer_add_uint32(p_km->buffer, pid);
-                buffer_add_uint32(p_km->buffer, id_seg);
-                buffer_add_uint32(p_km->buffer, tamano);
-                paquete_enviar(p_km, fd_kernel_memory);
-                paquete_destroy(p_km);
+                bloquear_proceso_por_memoria(proceso); //MEM_ALLOC debe conservar la CPU original por eso no uso bloquear_proceso()
+                enviar_mem_alloc_guardado(proceso);
 
                 buffer_destroy(buffer);
                 break;
@@ -617,19 +619,131 @@ t_cpu_conectada* buscar_cpu_libre() {
 
 void liberar_cpu(int fd_cpu) {
     pthread_mutex_lock(&mutex_cpus);
+
     for (int i = 0; i < list_size(cpus_conectadas); i++) {
         t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+
         if (cpu->fd == fd_cpu) {
             cpu->ocupada = false;
             cpu->esperando_respuesta_memoria = false;
             break;
         }
     }
+
     pthread_mutex_unlock(&mutex_cpus);
+
+    /* Una operación de memoria finalizada tiene prioridad para volver
+     a la misma CPU que realizó originalmente la syscall */
+    if (intentar_reanudar_mem_alloc_en_cpu(fd_cpu)) return;
 
     pthread_mutex_lock(&mutex_cond_cpu_libre);
     pthread_cond_signal(&cond_cpu_libre);
     pthread_mutex_unlock(&mutex_cond_cpu_libre);
+}
+
+static void liberar_cpu_de_mem_alloc_pendiente(t_proceso* proceso) {
+    if (proceso == NULL || proceso->fd_cpu == -1) {
+        return;
+    }
+
+    int fd_cpu = proceso->fd_cpu;
+
+    proceso->fd_cpu_memoria = fd_cpu;
+    proceso->fd_cpu = -1;
+
+    liberar_cpu(fd_cpu);
+}
+
+static bool intentar_reanudar_mem_alloc(t_proceso* proceso) {
+    if (proceso == NULL || !proceso->mem_alloc_listo_para_reanudar || proceso->fd_cpu_memoria == -1) {
+        return false;
+    }
+    int fd_cpu = proceso->fd_cpu_memoria;
+    bool cpu_reservada = false;
+
+    pthread_mutex_lock(&mutex_cpus);
+
+    for (int i = 0; i < list_size(cpus_conectadas); i++) {
+        t_cpu_conectada* cpu = list_get(cpus_conectadas, i);
+
+        if (cpu->fd == fd_cpu && !cpu->ocupada && !cpu->esperando_respuesta_memoria) {
+
+            cpu->ocupada = true;
+            cpu->esperando_respuesta_memoria = false;
+            cpu_reservada = true;
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_cpus);
+
+    if (!cpu_reservada) return false;
+
+    proceso->fd_cpu = fd_cpu;
+
+    return reanudar_proceso_en_misma_cpu(proceso);
+}
+
+static bool intentar_reanudar_mem_alloc_en_cpu(int fd_cpu) {
+    t_proceso* proceso = NULL;
+
+    pthread_mutex_lock(&mutex_block);
+
+    for (int i = 0; i < list_size(lista_block); i++) {
+        t_proceso* candidato = list_get(lista_block, i);
+
+        if (candidato->mem_alloc_listo_para_reanudar && candidato->fd_cpu_memoria == fd_cpu) {
+            proceso = candidato;
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_block);
+
+    if (proceso == NULL) return false;
+
+    return intentar_reanudar_mem_alloc(proceso);
+}
+
+static void despertar_planificador_mediano(void) {
+    pthread_mutex_lock(&mutex_cond_memoria);
+    evento_memoria_pendiente = true;
+    pthread_cond_signal(&cond_memoria);
+    pthread_mutex_unlock(&mutex_cond_memoria);
+}
+
+static void enviar_mem_alloc_guardado(t_proceso* proceso) {
+    t_paquete* paquete = paquete_create(MSG_MEM_ALLOC);
+
+    buffer_add_uint32(paquete->buffer, proceso->pid);
+    buffer_add_uint32(paquete->buffer, proceso->mem_alloc_id_segmento);
+    buffer_add_uint32(paquete->buffer, proceso->mem_alloc_tamanio);
+
+    paquete_enviar(paquete, fd_kernel_memory);
+    paquete_destroy(paquete);
+}
+
+static bool reintentar_mem_alloc_pendientes(void) {
+    bool se_envio_reintento = false;
+
+    pthread_mutex_lock(&mutex_block);
+
+    for (int i = 0; i < list_size(lista_block); i++) {
+        t_proceso* proceso = list_get(lista_block, i);
+
+        if (!proceso->mem_alloc_pendiente ||proceso->mem_alloc_solicitud_en_curso) continue;
+
+        proceso->mem_alloc_solicitud_en_curso = true;
+
+        log_info(logger, "## (%u) - Reintentando MEM_ALLOC - Segmento: %u - Tamaño: %u",
+            proceso->pid, proceso->mem_alloc_id_segmento, proceso->mem_alloc_tamanio);
+
+        enviar_mem_alloc_guardado(proceso);
+        se_envio_reintento = true;
+    }
+
+    pthread_mutex_unlock(&mutex_block);
+    return se_envio_reintento;
 }
 
 void* atender_km(void* arg) {
@@ -672,23 +786,57 @@ void* atender_km(void* arg) {
                     break;
                 }
 
-                const char* operacion =
-                    op == MSG_MEM_ALLOC ? "MEM_ALLOC" : "MEM_FREE";
+                if (op == MSG_MEM_ALLOC) {
+                    bool cpu_todavia_reservada = proceso->fd_cpu != -1;
 
-                if (resultado == 1) {
-                    log_info(logger, "## (%u) - Operación %s finalizada correctamente", pid, operacion);
+                    pthread_mutex_lock(&mutex_block);
 
-                    if (!reanudar_proceso_en_misma_cpu(proceso)) {
-                        log_error(logger, "No se pudo devolver el proceso %u a la CPU que realizó %s", pid, operacion);
+                    proceso->mem_alloc_solicitud_en_curso = false;
+
+                    if (resultado == 1) {
+                        proceso->mem_alloc_pendiente = false;
+                        proceso->mem_alloc_id_segmento = 0;
+                        proceso->mem_alloc_tamanio = 0;
                     }
 
-                } else {
-                    log_warning(logger, "## (%u) - Kernel Memory rechazó la operación %s", pid, operacion);
+                    pthread_mutex_unlock(&mutex_block);
 
-                    /* 
-                    El tratamiento definitivo de MEM_ALLOC rechazado dependerá de la administración 
-                    de memoria disponible. Por ahora el proceso permanece bloqueado.
-                    */
+                    if (resultado == 1) {
+                        log_info(logger, "## (%u) - Operación MEM_ALLOC finalizada correctamente", pid);
+
+                        if (cpu_todavia_reservada) {
+                            if (!reanudar_proceso_en_misma_cpu(proceso)) {
+                                log_error(logger, "No se pudo devolver el proceso %u a la CPU que realizó MEM_ALLOC", pid);
+                            }
+                        } else {
+                            proceso->mem_alloc_listo_para_reanudar = true;
+
+                            if (!intentar_reanudar_mem_alloc(proceso)) {
+                                log_info(logger, "## (%u) - MEM_ALLOC finalizó y espera que se libere su CPU original", pid);
+                            }
+                        }
+                    } else {
+                        log_warning(logger, "## (%u) - MEM_ALLOC queda pendiente por falta de memoria", pid);
+                         // La CPU no puede permanecer reservada indefinidamente
+                        if (cpu_todavia_reservada) {
+                            liberar_cpu_de_mem_alloc_pendiente(proceso);
+                        }
+                    }
+                } else {
+                    if (resultado == 1) {
+                        log_info(logger, "## (%u) - Operación MEM_FREE finalizada correctamente", pid);
+
+                        if (!reanudar_proceso_en_misma_cpu(proceso)) {
+                            log_error(logger, "No se pudo devolver el proceso %u a la CPU que realizó MEM_FREE", pid);
+                        }
+                    } else {
+                        log_warning(logger, "## (%u) - Kernel Memory rechazó la operación MEM_FREE", pid);
+                        
+                        //Aunque la operación haya sido rechazada, KM ya terminó de atenderla y la CPU no debe quedar reservada
+                        if (!reanudar_proceso_en_misma_cpu(proceso)) {
+                            log_error(logger, "No se pudo devolver el proceso %u a la CPU que realizó MEM_FREE", pid);
+                        }
+                    }
                 }
 
                 break;
@@ -731,7 +879,7 @@ void* atender_km(void* arg) {
                 break;
             }
 
-            case MSG_KM_ESCRIBIR_DATOS: {
+                        case MSG_KM_ESCRIBIR_DATOS: {
                 t_buffer* buffer = buffer_recibir(fd_kernel_memory);
 
                 if (buffer == NULL) {
@@ -741,7 +889,6 @@ void* atender_km(void* arg) {
 
                 uint32_t pid = buffer_read_uint32(buffer);
                 uint32_t resultado = buffer_read_uint32(buffer);
-
                 buffer_destroy(buffer);
 
                 t_proceso* proceso = buscar_proceso_por_pid(pid);
@@ -756,15 +903,30 @@ void* atender_km(void* arg) {
                     break;
                 }
 
+                bool escritura_diferida =
+                    proceso->estado == SUSP_READY &&
+                    proceso->contenido_stdin_pendiente != NULL;
+
+                free(proceso->contenido_stdin_pendiente);
+                proceso->contenido_stdin_pendiente = NULL;
+                proceso->tamanio_stdin_pendiente = 0;
+
                 proceso->io_pendiente = IO_PENDIENTE_NINGUNA;
                 proceso->direccion_io = 0;
                 proceso->tamanio_io = 0;
 
-                desbloquear_proceso(proceso);
-                if (proceso->estado == SUSP_READY)
-                    log_info(logger, "## (%u) finalizó IO y pasa a SUSP. READY", pid);
-                else
-                    log_info(logger, "## (%u) finalizó IO y pasa a READY", pid);
+                if (escritura_diferida) {
+                    des_suspender_a_ready(pid);
+                    log_info(logger, "## (%u) finalizó IO y pasa de SUSP_READY a READY", pid);
+                } else {
+                    desbloquear_proceso(proceso);
+
+                    if (proceso->estado == SUSP_READY)
+                        log_info(logger, "## (%u) finalizó IO y pasa a SUSP. READY", pid);
+                    else
+                        log_info(logger, "## (%u) finalizó IO y pasa a READY", pid);
+                }
+
                 break;
             }
             
@@ -783,10 +945,12 @@ void* atender_km(void* arg) {
             // KM avisa que hay memoria disponible (despertar mediano plazo)
             case MSG_MEMORIA_DISPONIBLE: {
                 log_info(logger, "## KM - Memoria disponible");
-                pthread_mutex_lock(&mutex_cond_memoria);
-                evento_memoria_pendiente = true;
-                pthread_cond_signal(&cond_memoria);
-                pthread_mutex_unlock(&mutex_cond_memoria);
+
+                /* Primero se reintentan los MEM_ALLOC que mantienen una CPU reservada. 
+                 El mediano plazo se despierta cuando esos pedidos terminan o cuando no existe ninguno pendiente */
+                reintentar_mem_alloc_pendientes();
+
+                if (!hay_mem_alloc_pendiente()) despertar_planificador_mediano();
                 break;
             }
 
@@ -799,13 +963,39 @@ void* atender_km(void* arg) {
             }
             case MSG_DES_SUSPENDER_PROCESO: {
                 t_buffer* buffer = buffer_recibir(fd_kernel_memory);
-                uint32_t pid       = buffer_read_uint32(buffer);
+
+                if (buffer == NULL) {
+                    log_error(logger, "No se pudo recibir la respuesta de des-suspensión");
+                    break;
+                }
+
+                uint32_t pid = buffer_read_uint32(buffer);
                 uint32_t resultado = buffer_read_uint32(buffer);
                 buffer_destroy(buffer);
 
-                if (resultado == 1) {
-                    des_suspender_a_ready(pid);   // si km des suspendio, pasa a readuy
+                t_proceso* proceso = buscar_proceso_por_pid(pid);
+
+                if (proceso == NULL) {
+                    log_error(logger, "No se encontró el proceso %u al confirmar la des-suspensión", pid);
+                    break;
                 }
+
+                if (resultado == 0) {
+                    proceso->desuspension_en_curso = false;
+                    log_warning(logger, "Kernel Memory postergó la des-suspensión del PID %u", pid);
+                    break;
+                }
+
+                if (proceso->io_pendiente == IO_PENDIENTE_STDIN && proceso->contenido_stdin_pendiente != NULL) {
+                    int envio = solicitar_escritura_stdin_a_km(pid, proceso->direccion_io, proceso->tamanio_stdin_pendiente, proceso->contenido_stdin_pendiente);
+                    if (envio < 0) {
+                        log_error(logger, "No se pudo escribir el STDIN pendiente del PID %u después de des-suspenderlo", pid);
+                    }
+
+                    break;
+                }
+
+                des_suspender_a_ready(pid);
                 break;
             }
             

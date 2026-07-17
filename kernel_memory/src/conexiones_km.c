@@ -154,8 +154,13 @@ void* atender_clientes_km(void* arg) {
                         break;
                     }
 
-                    if (!km_finalizar_proceso(pid)) {
+                    bool proceso_finalizado = km_finalizar_proceso(pid);
+
+                    if (!proceso_finalizado) {
                         log_error(logger, "## PID: %u - Kernel Memory no pudo finalizar el proceso", pid);
+                    } else {
+                        // La finalización puede liberar uno o varios segmentos
+                        notificar_scheduler(MSG_MEMORIA_DISPONIBLE);
                     }
 
                 } 
@@ -262,6 +267,9 @@ void* atender_clientes_km(void* arg) {
                     pthread_mutex_unlock(&mutex_envio_scheduler);
 
                     paquete_destroy(respuesta);
+                    if (ok) {
+                        notificar_scheduler(MSG_MEMORIA_DISPONIBLE);// Se liberó memoria principal, por lo que puede des-suspenderse otro proceso
+                    }
 
                 } else if (tipo == MSG_KM_LEER_DATOS) {
                     t_buffer* buffer = buffer_recibir(fd_cliente);
