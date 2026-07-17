@@ -774,20 +774,22 @@ void cambiar_prioridad(t_proceso* proceso, uint32_t nueva_prioridad) {
     log_info(logger, "## %d Cambio de prioridad: %d - %d",
              proceso->pid, proceso->prioridad, nueva_prioridad);
 
-    // hay que mover el proc. de la cola de menos a la de mas priori
-    if (proceso->estado == READY && algoritmo_activo == CMN) {
-        pthread_mutex_lock(&mutex_ready);
+     pthread_mutex_lock(&mutex_ready);
 
+    if (algoritmo_activo == CMN) {
+        //checkeo si estaba en ready desde la cola. (antes lo tenia en el if pero podia fallar por condicion de carrera)
         t_queue* cola_vieja = list_get(colas_multinivel, proceso->prioridad);
-        list_remove_element(cola_vieja->elements, proceso);
+        bool estaba_en_ready = list_remove_element(cola_vieja->elements, proceso);
 
-        t_queue* cola_nueva = list_get(colas_multinivel, nueva_prioridad);
-        queue_push(cola_nueva, proceso);
-
-        pthread_mutex_unlock(&mutex_ready);
+        if (estaba_en_ready) {
+            t_queue* cola_nueva = list_get(colas_multinivel, nueva_prioridad);
+            queue_push(cola_nueva, proceso);
+        }
     }
 
     proceso->prioridad = nueva_prioridad;
+
+    pthread_mutex_unlock(&mutex_ready);
 }
 
 // Crea un proceso nuevo en memoria
